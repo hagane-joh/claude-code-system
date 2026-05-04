@@ -1,0 +1,91 @@
+#!/bin/bash
+
+TOKEN=$(head -1 ~/.env)
+WEBHOOK=$(grep SLACK_WEBHOOK_URL ~/.env | cut -d= -f2-)
+
+COURSES=$(curl -s -H "Authorization: Bearer $TOKEN" \
+  "https://lms.keio.jp/api/v1/courses?enrollment_state=active&per_page=100")
+
+REPORT=$(curl -s -H "Authorization: Bearer $TOKEN" \
+  "https://lms.keio.jp/api/v1/planner/items?per_page=50" \
+  | python3 -c "
+import json, sys
+from datetime import datetime, timezone
+
+courses_raw = '''$COURSES'''
+try:
+    courses = json.loads(courses_raw)
+    course_map = {str(c['id']): c['name'] for c in courses if isinstance(courses, list)}
+except:
+    course_map = {}
+
+data = json.load(sys.stdin)
+if isinstance(data, dict) and 'errors' in data:
+    sys.exit(1)
+
+items = []
+for item in data:
+    p = item.get('plannable', {})
+    pt = item.get('plannable_type', '')
+    due = p.get('due_at', '')
+    title = p.get('title', p.get('name', '(タイトル不明)'))
+    course_id = str(item.get('course_id', ''))
+    course_name = course_map.get(course_id, '')
+    points = p.get('points_possible')
+    override = item.get('planner_override') or {}
+    if not override.get('marked_complete', False):
+        items.append({'title': title, 'due': due, 'type': pt, 'course': course_name, 'points': points})
+
+items.sort(key=lambda x: x.get('due') or 'z')
+now = datetime.now(timezone.utc)
+
+blocks = [
+    {'type': 'header', 'text': {'type': 'plain_text', 'text': 'KLMSレポート', 'emoji': True}},
+    {'type': 'context', 'elements': [{'type': 'mrkdwn', 'text': f':clock1: {now.astimezone().strftime(\"%Y/%m/%d %H:%M\")}  |  未完了: *{len(items)}件*'}]},
+    {'type': 'divider'}
+]
+
+type_icons = {'announcement': ':mega:', 'assignment': ':memo:', 'quiz': ':pencil:', 'discussion_topic': ':speech_balloon:'}
+type_labels = {'announcement': 'お知らせ', 'assignment': '課題', 'quiz': '小テスト', 'discussion_topic': 'ディスカッション'}
+
+for item in items[:10]:
+    due_str = item['due']
+    pt = item['type']
+    icon = type_icons.get(pt, ':pushpin:')
+    label = type_labels.get(pt, pt)
+    if due_str:
+        try:
+            dt = datetime.fromisoformat(due_str.replace('Z', '+00:00'))
+            days = (dt - now).days
+            if days < 0:
+                due_label = f':red_circle: 期限切れ ({abs(days)}日前)'
+            elif days == 0:
+                due_label = f':red_circle: *今日締切* ({dt.astimezone().strftime(\"%H:%M\")})'
+            elif days == 1:
+                due_label = f':yellow_circle: *明日締切* ({dt.astimezone().strftime(\"%m/%d %H:%M\")})'
+            elif days <= 3:
+                due_label = f':yellow_circle: {days}日後 ({dt.astimezone().strftime(\"%m/%d\")})'
+            else:
+                due_label = f':large_green_circle: {days}日後 ({dt.astimezone().strftime(\"%m/%d\")})'
+        except:
+            due_label = due_str
+    else:
+        due_label = ':white_circle: 締切なし'
+
+    details = []
+    if item['course']:
+        details.append(f':school: {item[\"course\"]}')
+    details.append(f':label: {label}')
+    if item['points'] is not None:
+        details.append(f':star: {item[\"points\"]}点')
+
+    text = f'{icon} *{item[\"title\"]}*\n{due_label}\n' + '　'.join(details)
+    blocks.append({'type': 'section', 'text': {'type': 'mrkdwn', 'text': text}})
+    blocks.append({'type': 'divider'})
+
+print(json.dumps({'blocks': blocks}))
+")
+
+echo "$REPORT" | curl -s -X POST "$WEBHOOK" \
+  -H 'Content-type: application/json' \
+  --data @-

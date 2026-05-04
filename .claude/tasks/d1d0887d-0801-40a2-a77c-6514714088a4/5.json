@@ -1,0 +1,9 @@
+{
+  "id": "5",
+  "subject": "Phase 2: Update morning-collect routine with comprehensive message capture",
+  "description": "Update life-log-morning-collect routine to:\n1. Capture ALL messages from #space-hagane and DM (06:00-current JST), not just structured posts\n2. Add ⭐ reaction marking after collection\n3. Change Notion storage to time-sequential format within each day\n4. Support 🔄 (in-progress) and ✅ (completed) reactions for task tracking",
+  "activeForm": "Updating morning collection routine",
+  "status": "completed",
+  "blocks": [],
+  "blockedBy": []
+}

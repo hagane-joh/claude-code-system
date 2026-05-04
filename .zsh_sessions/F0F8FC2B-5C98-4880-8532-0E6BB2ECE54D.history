@@ -1,0 +1,32 @@
+ls
+cd Applications
+ls
+cd Chrome\ Apps.localized
+ls
+cd Icon$'\r'
+cd Icon$'\r'
+cd Icon$'\r'
+cd ..
+ls
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+    echo >> /Users/johhag/.zprofile\
+    echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> /Users/johhag/.zprofile\
+    eval "$(/opt/homebrew/bin/brew shellenv)\
+exit\
+leave\
+\
+q\
+:q\
+pwd\
+pwd
+pwd
+cat /Users/johhag/.zprofile\
+
+[200~echo >> /Users/johhag/.zprofile~
+echo >> /Users/johhag/.zprofile~
+echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> /Users/johhag/.zprofile\
+
+eval "$(/opt/homebrew/bin/brew shellenv)
+brew -v
+eval "$(/opt/homebrew/bin/brew shellenv)"
+claude login

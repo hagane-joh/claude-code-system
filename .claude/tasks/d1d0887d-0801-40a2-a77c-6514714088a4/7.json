@@ -1,0 +1,9 @@
+{
+  "id": "7",
+  "subject": "Phase 3: Test collection routines and verify Notion structure",
+  "description": "1. Verify Notion private permissions (Joh Hagane only)\n2. Manual test run of morning-collect at next scheduled time\n3. Verify ⭐ emoji marking appears in Slack after collection\n4. Check Notion page structure and time-sequential message storage\n5. Confirm reminder system triggers correctly when no posts found",
+  "activeForm": "Testing collection and reminder system",
+  "status": "pending",
+  "blocks": [],
+  "blockedBy": []
+}

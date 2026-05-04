@@ -1,0 +1,257 @@
+// ============================================================
+// 個人支出管理スクリプト - Google Apps Script
+// シート構成: 設定 / クレカ / 銀行残高 / ダッシュボード
+// ============================================================
+
+const SETTINGS_SHEET   = '設定';
+const CARD_SHEET       = 'クレカ';
+const BALANCE_SHEET    = '銀行残高';
+const DASHBOARD_SHEET  = 'ダッシュボード';
+
+// ---- メニュー -----------------------------------------------
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('💰 支出管理')
+    .addItem('① シートを初期化',           'setupSheets')
+    .addItem('② トリガーを設定（毎朝8時）', 'setupTrigger')
+    .addSeparator()
+    .addItem('今すぐチェック & Slack通知',  'checkPaymentsAndRemind')
+    .addItem('ダッシュボードを更新',        'updateDashboard')
+    .addToUi();
+}
+
+// ---- 設定読み込み -------------------------------------------
+function getSettings() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SETTINGS_SHEET);
+  return {
+    webhookUrl:    sheet.getRange('B2').getValue(),
+    reminderDays: [
+      Number(sheet.getRange('B4').getValue()),
+      Number(sheet.getRange('B5').getValue()),
+      Number(sheet.getRange('B6').getValue()),
+    ]
+  };
+}
+
+// ---- Slack送信 ----------------------------------------------
+function sendSlack(webhookUrl, text) {
+  UrlFetchApp.fetch(webhookUrl, {
+    method:      'post',
+    contentType: 'application/json',
+    payload:     JSON.stringify({ text })
+  });
+}
+
+// ---- メインチェック -----------------------------------------
+function checkPaymentsAndRemind() {
+  const ss       = SpreadsheetApp.getActiveSpreadsheet();
+  const settings = getSettings();
+
+  if (!settings.webhookUrl) {
+    SpreadsheetApp.getUi().alert('設定シートにSlack Webhook URLを入力してください。');
+    return;
+  }
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  // 銀行残高（最新行）
+  const balRows = ss.getSheetByName(BALANCE_SHEET).getDataRange().getValues();
+  let latestBalance = 0;
+  for (let i = balRows.length - 1; i >= 1; i--) {
+    if (balRows[i][1] !== '') { latestBalance = balRows[i][1]; break; }
+  }
+
+  // クレカデータ
+  const cardRows       = ss.getSheetByName(CARD_SHEET).getDataRange().getValues();
+  let totalUpcoming30  = 0;
+
+  for (let i = 1; i < cardRows.length; i++) {
+    const [yearMonth, cardName, amount, payDateRaw, status] = cardRows[i];
+    if (!yearMonth || !amount || !payDateRaw) continue;
+    if (status === '済') continue;
+
+    const payDate = new Date(payDateRaw);
+    payDate.setHours(0, 0, 0, 0);
+    const diffDays = Math.round((payDate - today) / 86400000);
+
+    // リマインド通知
+    if (settings.reminderDays.includes(diffDays)) {
+      const dateStr  = Utilities.formatDate(payDate, 'Asia/Tokyo', 'yyyy/MM/dd');
+      const dayLabel = diffDays === 0 ? '*本日*' : `*${diffDays}日後*`;
+      sendSlack(settings.webhookUrl,
+        `💳 *クレカ引き落としリマインド*\n` +
+        `カード：${cardName}\n` +
+        `金額：¥${amount.toLocaleString()}\n` +
+        `引き落とし日：${dateStr}（${dayLabel}）`
+      );
+    }
+
+    // 30日以内の合計
+    if (diffDays >= 0 && diffDays <= 30) totalUpcoming30 += amount;
+  }
+
+  // 残高不足アラート
+  if (latestBalance < totalUpcoming30) {
+    const shortage = totalUpcoming30 - latestBalance;
+    sendSlack(settings.webhookUrl,
+      `⚠️ *残高不足アラート*\n` +
+      `三菱UFJ残高：¥${latestBalance.toLocaleString()}\n` +
+      `30日以内の引き落とし合計：¥${totalUpcoming30.toLocaleString()}\n` +
+      `不足額：¥${shortage.toLocaleString()}`
+    );
+  }
+
+  updateDashboard();
+}
+
+// ---- ダッシュボード更新 -------------------------------------
+function updateDashboard() {
+  const ss      = SpreadsheetApp.getActiveSpreadsheet();
+  const dash    = ss.getSheetByName(DASHBOARD_SHEET);
+  const today   = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  // 最新残高
+  const balRows = ss.getSheetByName(BALANCE_SHEET).getDataRange().getValues();
+  let latestBalance = 0, latestBalDate = '';
+  for (let i = balRows.length - 1; i >= 1; i--) {
+    if (balRows[i][1] !== '') {
+      latestBalance = balRows[i][1];
+      latestBalDate = balRows[i][0];
+      break;
+    }
+  }
+
+  // 30日以内の引き落とし
+  const cardRows   = ss.getSheetByName(CARD_SHEET).getDataRange().getValues();
+  let total30      = 0;
+  let upcomingList = [];
+
+  for (let i = 1; i < cardRows.length; i++) {
+    const [yearMonth, cardName, amount, payDateRaw, status] = cardRows[i];
+    if (!yearMonth || !amount || !payDateRaw) continue;
+    if (status === '済') continue;
+
+    const payDate = new Date(payDateRaw);
+    payDate.setHours(0, 0, 0, 0);
+    const diffDays = Math.round((payDate - today) / 86400000);
+
+    if (diffDays >= 0 && diffDays <= 30) {
+      total30 += amount;
+      upcomingList.push([
+        cardName,
+        amount,
+        Utilities.formatDate(payDate, 'Asia/Tokyo', 'yyyy/MM/dd'),
+        diffDays === 0 ? '本日' : `${diffDays}日後`
+      ]);
+    }
+  }
+
+  // 書き込み
+  dash.clearContents();
+  dash.clearFormats();
+
+  const now = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy/MM/dd HH:mm');
+  const remaining = latestBalance - total30;
+
+  const balDateLabel = latestBalDate
+    ? `（${Utilities.formatDate(new Date(latestBalDate), 'Asia/Tokyo', 'MM/dd')}時点）`
+    : '';
+
+  dash.getRange('A1:B1').setValues([['最終更新', now]]);
+  dash.getRange('A3:B3').setValues([['三菱UFJ残高' + balDateLabel, latestBalance]]);
+  dash.getRange('A4:B4').setValues([['30日以内の引き落とし合計', total30]]);
+  dash.getRange('A5:B5').setValues([['引き落とし後残高（予想）', remaining]]);
+
+  // 残高セルに色付け
+  const cell = dash.getRange('B5');
+  if      (remaining <      0) cell.setBackground('#FF6B6B');  // 赤: 不足
+  else if (remaining < 50000)  cell.setBackground('#FFD93D');  // 黄: 少ない
+  else                         cell.setBackground('#6BCB77');  // 緑: OK
+
+  // 数値フォーマット
+  dash.getRange('B3:B5').setNumberFormat('¥#,##0');
+
+  // 直近リスト
+  dash.getRange('A7').setValue('直近30日の引き落とし予定');
+  dash.getRange('A8:D8').setValues([['カード名', '金額', '引き落とし日', '残り']]);
+  dash.getRange('A8:D8').setFontWeight('bold');
+
+  if (upcomingList.length > 0) {
+    const listRange = dash.getRange(9, 1, upcomingList.length, 4);
+    listRange.setValues(upcomingList);
+    dash.getRange(9, 2, upcomingList.length, 1).setNumberFormat('¥#,##0');
+  } else {
+    dash.getRange('A9').setValue('（30日以内の引き落とし予定なし）');
+  }
+}
+
+// ---- シート初期化 -------------------------------------------
+function setupSheets() {
+  const ss   = SpreadsheetApp.getActiveSpreadsheet();
+  const now  = new Date();
+  const ym   = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+  // 設定
+  let s = ss.getSheetByName(SETTINGS_SHEET) || ss.insertSheet(SETTINGS_SHEET);
+  s.clearContents();
+  s.getRange('A1:B6').setValues([
+    ['項目',                       '値'],
+    ['Slack Webhook URL',           ''],   // ← ここに入力
+    ['',                            ''],
+    ['リマインド日数① （日前）',    7],
+    ['リマインド日数② （日前）',    3],
+    ['リマインド日数③ （日前）',    1],
+  ]);
+  s.getRange('A1:B1').setFontWeight('bold');
+  s.getRange('A2').setBackground('#FFF9C4');  // Webhook行を黄色で強調
+
+  // クレカ
+  let c = ss.getSheetByName(CARD_SHEET) || ss.insertSheet(CARD_SHEET);
+  c.clearContents();
+  c.getRange('A1:F1').setValues([['年月', 'カード名', '請求額（円）', '引き落とし日', 'ステータス', 'メモ']]);
+  c.getRange('A1:F1').setFontWeight('bold');
+  c.getRange('A2:F4').setValues([
+    [ym, '楽天カード',         '', '', '未', ''],
+    [ym, '三菱UFJカード',      '', '', '未', ''],
+    [ym, '三菱UFJ VISAカード', '', '', '未', ''],
+  ]);
+  c.getRange('C2:C100').setNumberFormat('¥#,##0');
+
+  // 銀行残高
+  let b = ss.getSheetByName(BALANCE_SHEET) || ss.insertSheet(BALANCE_SHEET);
+  b.clearContents();
+  b.getRange('A1:C1').setValues([['日付', '残高（円）', 'メモ']]);
+  b.getRange('A1:C1').setFontWeight('bold');
+  b.getRange('B2:B100').setNumberFormat('¥#,##0');
+
+  // ダッシュボード
+  if (!ss.getSheetByName(DASHBOARD_SHEET)) ss.insertSheet(DASHBOARD_SHEET);
+
+  SpreadsheetApp.getUi().alert(
+    'セットアップ完了！\n\n' +
+    'STEP 1: 設定シートのB2セルにSlack Webhook URLを貼り付け\n' +
+    'STEP 2: クレカシートに請求額・引き落とし日を入力\n' +
+    'STEP 3: 銀行残高シートに現在の残高を入力\n' +
+    'STEP 4: メニュー → 「② トリガーを設定」を実行'
+  );
+}
+
+// ---- トリガー設定 -------------------------------------------
+function setupTrigger() {
+  // 既存の同名トリガーを削除
+  ScriptApp.getProjectTriggers()
+    .filter(t => t.getHandlerFunction() === 'checkPaymentsAndRemind')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+
+  // 毎朝8時（JST）に実行
+  ScriptApp.newTrigger('checkPaymentsAndRemind')
+    .timeBased()
+    .atHour(8)
+    .everyDays(1)
+    .inTimezone('Asia/Tokyo')
+    .create();
+
+  SpreadsheetApp.getUi().alert('毎朝8時（JST）に自動チェックするトリガーを設定しました！');
+}

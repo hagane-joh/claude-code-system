@@ -1,0 +1,234 @@
+ # Claude Code マルチエージェント生産性システム — 引き継ぎプロンプト
+
+  ## システム概要
+
+  Joh Hagane のための Claude Code ベース個人生産性システムが完成しました。梶谷健人氏の「AI
+  は『使い方』より『育て方』が大事」という考え方を実装した、自己学習型エージェントシステムです。
+
+  ---
+
+  ## ✅ 完成状況（2026-05-04 現在）
+
+  ### Phase A（基盤構築）✅ 完成
+  **メモリシステム**（~/00_Important_Context/memories/）
+  - `preferences.md` — Claude Code との相互作用時の好み（簡潔・複数案並置・判断は Joh に）
+  - `decisions.md` — 重要判断 3 個（エージェント構築、DJ M&A 優先化、学習領域確定）
+  - `context-log.md` — プロジェクト進捗・学習フォーカス（毎週更新）
+  - `case-judgment-framework.md` — 仮説検証型判断パターン 4 つ
+
+  **エージェント基盤**（~/agents/context/ 他）
+  - `joh_profile.md` — Joh の自己理解（強み・弱み・ストレスサイン）
+  - `business_context.md` — TRANS / DJ の事業文脈
+  - `frameworks.md` — システム思考・仕事の型マトリクス
+
+  ### Phase B（運用オートメーション）✅ 完成
+  **日次自動実行**
+  - `daily-morning` — 朝 09:00 にログ自動収集
+  - `daily-evening` — 夜 18:00 にログ収集 + パターン観察自動記録
+  - `life-log-remind` — 朝 09:03/10:03/12:03、夜 18:03/19:03/21:03 にリマインダー（計 6 個 Cron）
+  - `memory-save` — 会話から重要判断・学びを自動抽出・保存
+
+  **週次自動実行**
+  - `manager-weekly-briefing` — 毎週月曜 09:15 に期限・リスク報告（Routine ID: trig_018h1LX36kKxdeXEotZqCJdw）
+  - `weekly-plan-update` — 毎週日曜 22:00 に週次計画自動更新（Routine ID: trig_01VTHJKb4cBz2JoNsDnqStM7）
+
+  ### Phase C（戦略レイヤー）✅ 完成
+  **5 つのコアスキル**
+  1. **advisor** — マルチエージェントオーケストレーター（context 読み込み → ルーティング → ペルソナ切り替え）
+  2. **analyzer** — 市場リサーチ・ファクト収集（WebSearch で仮説検証支援）
+  3. **planner** — 戦略 → Notion タスク化（実行計画自動生成）
+  4. **manager** — 期限管理・リスク報告（weekly briefing）
+  5. **memory-save** — 自動学習（会話から記憶抽出）
+
+  **ペルソナモード**（advisor 内で切り替え）
+  - Strategist — 事業戦略・ポートフォリオ判断
+  - Finance — 数字分析・シナリオ試算
+  - PM — プロジェクト実行管理
+  - Mentor — 学習支援・スキル習得
+  - Junior — その場対応
+
+  ---
+
+  ## 📁 主要ファイルの場所
+
+  システム構成:
+  ├─ ~/00_Important_Context/
+  │  ├─ README.md ← メモリシステムの全体ガイド
+  │  └─ memories/ ← 4 つの育成メモリ
+  │
+  ├─ ~/.claude/skills/
+  │  ├─ advisor/SKILL.md
+  │  ├─ analyzer/SKILL.md
+  │  ├─ planner/SKILL.md
+  │  ├─ manager/SKILL.md
+  │  ├─ memory-save/SKILL.md
+  │  ├─ daily-morning/SKILL.md
+  │  ├─ daily-evening/SKILL.md
+  │  └─ life-log-remind/SKILL.md
+  │
+  ├─ ~/agents/
+  │  ├─ context/ ← joh_profile.md, business_context.md, frameworks.md
+  │  ├─ weekly/ ← current_plan.md, okr_snapshot.md, risks.md
+  │  └─ logs/ ← pattern_observations.md, decision_log.md, automation_backlog.md
+  │
+  └─ ~/.claude/settings.json ← 許可リスト設定済み
+
+  ---
+
+  ## 🎯 使用方法
+
+  ### 1. 意思決定支援が必要なとき
+
+  Joh: 「DJ の営業利益改善、どう進めるべき？」
+       ↓
+  /advisor スキル実行
+       ↓
+  Strategist: 複数シナリオを並置
+       ↓
+  Analyzer: ファクト収集（市場データ・競合分析）
+       ↓
+  Finance: シナリオ試算
+       ↓
+  Joh が判断
+       ↓
+  Planner: 実行計画を Notion にタスク化
+
+  ### 2. 市場リサーチ・ファクト確認
+
+  「AI 事業の市場規模を調べて」
+       ↓
+  /analyzer スキル実行
+       ↓
+  出力形式: Facts / Interpretations / Unknowns
+
+  ### 3. 戦略をタスク化
+
+  「DJ の営業利益改善を実行計画にしてほしい」
+       ↓
+  /planner スキル実行
+       ↓
+  • 戦略分解
+  • Notion に一括作成（12 タスク等）
+  • クリティカルパス抽出
+  • 仕事の型マトリクスに配置
+
+  ### 4. 重要判断を記憶に保存
+
+  「この判断を記憶しておいて」
+       ↓
+  /memory-save スキル実行
+       ↓
+  decisions.md / case-judgment-framework.md に自動記録
+
+  ### 5. 毎週の期限・リスク確認
+
+  月曜朝 09:15 に自動実行
+       ↓
+  Manager からのブリーフィング: 期限超過・リスク報告
+
+  ---
+
+  ## 📊 現在の進捗状況（5 月 4 日時点）
+
+  ### DJ M&A（最優先）
+  - ✅ 営業利益改善施策を「並行実行」に決定
+  - 🔄 5/5 にシナリオ試算（広告費効率化 vs 原価低減 vs 並行実行）
+  - 📅 5/7 に羽金さん・比企さんとの review 会
+
+  ### yappy（サントリー飲料ブランド）
+  - ✅ Q3 投入タイミング確定
+  - 📅 5/10 にサントリーとの定例で進捗確認
+
+  ### AI 事業
+  - 🔄 市場規模・成長率を調査中
+  - 📅 顧客インタビュー 10-20 社を 5/15 までに実施
+
+  ### Joh の学習
+  - ✅ 学習領域確定：会計 / 事業計画 / IR の 3 分野
+  - 🔄 会計・ファイナンス Week 1 開始予定（5/5~5/9）
+
+  ### エージェントシステム
+  - ✅ Phase A（基盤） / Phase B（運用） / Phase C（戦略）完成
+  - 📋 Phase D（最適化）は未実装
+
+  ---
+
+  ## 🚀 次のアクション
+
+  ### 即座にできること
+  1. **5/5 夜**：DJ 営業利益改善の試算完了 → Finance ペルソナで数字化
+  2. **5/7 朝**：Manager が週次ブリーフィング送信 → 期限・リスク確認
+  3. **5/7 14:00**：DJ review 会でタスク進捗報告
+  4. **5/10 22:00**：weekly-plan-update で来週計画を自動生成
+
+  ### 確認すべきこと
+  - 5/11 09:15 の manager-weekly-briefing が正常に動作したか
+  - 5/10 22:00 の weekly-plan-update で current_plan.md が更新されたか
+
+  ### 次の実装候補（Phase D）
+  - enablement スキル（自動化監査・機会発見）
+  - ペルソナモードの詳細化（Strategist / Finance）
+  - リアルタイム KPI ダッシュボード
+
+  ---
+
+  ## 💡 使用時の注意
+
+  ### Preferences を必ず参照
+  - 応答は簡潔に（要点 2-3 文）
+  - 複数案は並置（「A か B か」ではなく「A / B / C」）
+  - 判断は Joh に委ねる（強制的推奨は避ける）
+
+  ### case-judgment-framework を活用
+  - ファクト不足 → 仮説立案 → 検証方法設計 → ファクトチェック → 判断
+  - 複数軸での判断：短期利益 vs 長期成長、等
+  - 不確実性が高い判断：段階的検証・段階的判断
+
+  ### メモリの自動更新ループ
+  日報 (daily-evening)
+       ↓
+  pattern_observations.md に自動記録
+       ↓
+  memory-save が重要パターンを抽出
+       ↓
+  4 つのメモリファイル（preferences / decisions / context-log / case-judgment-framework）に自動統合
+       ↓
+  advisor が毎回参照 → Joh のコンテキストが常に最新
+
+  ---
+
+  ## 📞 緊急時の対応
+
+  ### もし予期しない動作が発生したら
+  1. `git status` で現在のファイル状態を確認
+  2. `~/00_Important_Context/memories/` の 4 つのファイルが損傷していないか確認
+  3. `~/.claude/skills/` の各スキル定義が完全か確認
+
+  ### バックアップ情報
+  - メモリファイルは `~/00_Important_Context/memories/` に保存
+  - スキル定義は `~/.claude/skills/*/SKILL.md`
+  - ルーティン ID：
+    - manager-weekly-briefing: `trig_018h1LX36kKxdeXEotZqCJdw`
+    - weekly-plan-update: `trig_01VTHJKb4cBz2JoNsDnqStM7`
+
+  ---
+
+  ## 🎯 推奨される最初のアクション
+
+  新しいセッションを開始したら、まず以下を実行してください：
+
+  1. **メモリ確認**
+     "最新の状況を確認したい。context-log.md と risks.md を見てほしい"
+
+  2. **今週のフォーカス確認**
+     "今週は何をフォーカスすべき？current_plan.md を見ながら教えて"
+
+  3. **即座のアクション確認**
+     "DJ M&A の営業利益改善、5/5 の試算をどう進めるか相談したい"
+
+  ---
+
+  **このシステムは「梶谷健人氏の『AI は育て方が大事』という哲学に基づいて、Joh
+  の判断パターンを内在化し、継続的に学習・改善される設計** になっています。
+
+  新しいセッションでも、全ての機能が引き継がれます。どうぞご活用ください！ 🚀

@@ -1,0 +1,51 @@
+# System
+.DS_Store
+.AppleDouble
+.LSOverride
+*.swp
+*.swo
+*~
+
+# Caches, logs, history
+.cache
+*.log
+.pytest_cache
+.zsh_history
+.python_history
+.bash_history
+
+# macOS
+.Trash
+.trash
+
+# User directories
+Desktop/
+Downloads/
+Documents/
+Movies/
+Music/
+Pictures/
+Public/
+Applications/
+
+# Library (system)
+Library/
+
+# Plugins (embedded git repos)
+.claude/plugins/cache
+
+# IDE
+.vscode
+.idea
+
+# Node/Python
+node_modules/
+__pycache__
+*.pyc
+.venv
+venv/
+
+# Sensitive
+.env
+credentials.json
+*.key

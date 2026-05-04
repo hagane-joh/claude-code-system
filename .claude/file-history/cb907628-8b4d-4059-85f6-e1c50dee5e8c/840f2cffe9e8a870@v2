@@ -1,0 +1,39 @@
+---
+name: notion-slack-notify
+description: >
+  NotionタスクDBから「次回着手が今日以前」かつ「Assignee=Joh Hagane」「Status=planned/In progress/Running」のタスクを取得し、Slackに通知するスキル。
+  「Slackに通知して」「タスク通知」「次回着手の通知を送って」「今日のタスクをSlackに」などを言ったときに使用する。
+---
+
+## 概要
+
+Notion TRANS ALL DATABASEを検索し、次回着手が今日以前のアクティブタスクをSlackに通知する。
+
+---
+
+## 実行方法
+
+以下のコマンドをBashで実行する：
+
+```bash
+set -a
+source /Users/johhag/.claude/skills/notion-slack-notify/.env
+set +a
+python3 /Users/johhag/scripts/notion_slack_notify.py
+```
+
+---
+
+## 設定情報
+
+- **スクリプト**: `/Users/johhag/scripts/notion_slack_notify.py`
+- **認証情報**: `/Users/johhag/.claude/skills/notion-slack-notify/.env`
+- **対象DB**: TRANS ALL DATABASE（`41e6c1f0-0a8b-405a-95d7-e94939fcccc9`）
+- **Assignee**: Joh Hagane（`66abda93-3ad9-46bb-bfda-d827d9a44ab8`）
+- **フィルター**: 次回着手 ≤ 今日 & Status ∈ {planned, In progress, Running}
+
+---
+
+## 実行後の報告
+
+実行結果（取得件数・送信メッセージ数）をそのまま報告する。エラーが出た場合はメッセージを確認して対処する。

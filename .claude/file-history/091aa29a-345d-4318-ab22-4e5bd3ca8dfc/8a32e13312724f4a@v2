@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "slack": {
+      "type": "http",
+      "url": "https://mcp.slack.com/mcp",
+      "headers": {
+        "Authorization": "Bearer xapp-1-A0AUFD51HPS-10967487804496-81ceee723c935b23c5c92306049477c3bd991855c6502f408561c44e1befb794"
+      }
+    }
+  }
+}

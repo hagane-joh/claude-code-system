@@ -1,0 +1,233 @@
+---
+description: KLMSの履修情報・課題・お知らせを取得して管理する。「課題一覧」「締切確認」「講義一覧」などKLMS関連の操作を求められたときに使用。
+---
+
+KLMS (Keio Canvas LMS) の情報を取得して表示します。
+
+## 認証情報の取得
+
+トークンを読み込む:
+- `~/.env` の1行目がアクセストークン
+
+以下のコマンドでトークンを取得:
+```
+TOKEN=$(head -1 ~/.env)
+```
+
+ベースURL: `https://lms.keio.jp/api/v1`
+認証ヘッダー: `Authorization: Bearer $TOKEN`
+
+## 操作モード
+
+`$ARGUMENTS` の内容によって以下を実行:
+
+### 引数なし または「課題」「assignments」
+未提出・締切が近い課題一覧を表示する:
+
+1. Bashで以下を実行してプランナーアイテムを取得:
+```bash
+TOKEN=$(head -1 ~/.env)
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "https://lms.keio.jp/api/v1/planner/items?per_page=50&filter=new_activity" \
+  | python3 -c "
+import json, sys
+from datetime import datetime, timezone
+
+data = json.load(sys.stdin)
+if isinstance(data, dict) and 'errors' in data:
+    print('エラー:', data)
+    sys.exit(1)
+
+items = []
+for item in data:
+    pt = item.get('plannable_type', '')
+    p = item.get('plannable', {})
+    due = p.get('due_at') or item.get('planner_override', {}) and ''
+    title = p.get('title', p.get('name', '(タイトル不明)'))
+    course_id = item.get('course_id', '')
+    
+    # 未完了のもの
+    override = item.get('planner_override') or {}
+    marked_done = override.get('marked_complete', False)
+    if not marked_done:
+        items.append({'type': pt, 'title': title, 'due': due, 'course_id': course_id})
+
+# due_at でソート
+def sort_key(x):
+    d = x.get('due') or ''
+    return d
+
+items.sort(key=sort_key)
+
+if not items:
+    print('未完了の課題・予定はありません')
+else:
+    print(f'未完了アイテム: {len(items)}件\n')
+    for i, item in enumerate(items, 1):
+        due_str = item['due']
+        if due_str:
+            try:
+                dt = datetime.fromisoformat(due_str.replace('Z', '+00:00'))
+                now = datetime.now(timezone.utc)
+                diff = dt - now
+                days = diff.days
+                if days < 0:
+                    due_label = f'期限切れ ({abs(days)}日前)'
+                elif days == 0:
+                    due_label = '今日締切'
+                elif days == 1:
+                    due_label = '明日締切'
+                else:
+                    due_label = f'{days}日後 ({dt.strftime(\"%m/%d %H:%M\")})'
+            except:
+                due_label = due_str
+        else:
+            due_label = '締切なし'
+        print(f'{i}. [{item[\"type\"]}] {item[\"title\"]}')
+        print(f'   締切: {due_label}  (course_id: {item[\"course_id\"]})')
+        print()
+"
+```
+
+### 「講義」「courses」「履修」
+履修中の講義一覧を表示する:
+
+```bash
+TOKEN=$(head -1 ~/.env)
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "https://lms.keio.jp/api/v1/courses?enrollment_state=active&per_page=100" \
+  | python3 -c "
+import json, sys
+data = json.load(sys.stdin)
+if isinstance(data, dict) and 'errors' in data:
+    print('エラー:', data)
+    sys.exit(1)
+print(f'履修中の講義: {len(data)}件\n')
+for c in data:
+    print(f'[{c[\"id\"]}] {c[\"name\"]}')
+    if c.get('course_code'):
+        print(f'     コード: {c[\"course_code\"]}')
+"
+```
+
+### 「お知らせ」「announcements」
+最近のお知らせを表示する:
+
+まず講義一覧を取得してから、各講義のお知らせを取得:
+```bash
+TOKEN=$(head -1 ~/.env)
+COURSES=$(curl -s -H "Authorization: Bearer $TOKEN" \
+  "https://lms.keio.jp/api/v1/courses?enrollment_state=active&per_page=100" \
+  | python3 -c "import json,sys; d=json.load(sys.stdin); print(','.join([f'course_{c[\"id\"]}' for c in d if isinstance(d, list)]))")
+
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "https://lms.keio.jp/api/v1/announcements?context_codes[]=${COURSES}&per_page=20" \
+  | python3 -c "
+import json, sys
+data = json.load(sys.stdin)
+if isinstance(data, dict) and 'errors' in data:
+    print('エラー:', data)
+    sys.exit(1)
+print(f'最近のお知らせ: {len(data)}件\n')
+for a in data:
+    print(f'[{a.get(\"posted_at\",\"\")[:10]}] {a[\"title\"]}')
+    print(f'     {a[\"html_url\"]}')
+    print()
+"
+```
+
+### 「成績」「grades」
+成績一覧を表示する:
+
+```bash
+TOKEN=$(head -1 ~/.env)
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "https://lms.keio.jp/api/v1/courses?enrollment_state=active&include[]=total_scores&per_page=100" \
+  | python3 -c "
+import json, sys
+data = json.load(sys.stdin)
+if isinstance(data, dict) and 'errors' in data:
+    print('エラー:', data)
+    sys.exit(1)
+print('講義別成績\n')
+for c in data:
+    enrollments = c.get('enrollments', [])
+    for e in enrollments:
+        score = e.get('computed_current_score')
+        grade = e.get('computed_current_grade', '')
+        if score is not None:
+            print(f'{c[\"name\"]}: {score}点 {grade}')
+        else:
+            print(f'{c[\"name\"]}: (成績未公開)')
+"
+```
+
+### 「レポート」「report」「slack」または「送信」「通知」を含む引数
+課題一覧を取得してSlackに送信する:
+
+```bash
+TOKEN=$(head -1 ~/.env)
+WEBHOOK=$(grep SLACK_WEBHOOK_URL ~/.env | cut -d= -f2-)
+
+REPORT=$(curl -s -H "Authorization: Bearer $TOKEN" \
+  "https://lms.keio.jp/api/v1/planner/items?per_page=50" \
+  | python3 -c "
+import json, sys
+from datetime import datetime, timezone
+
+data = json.load(sys.stdin)
+if isinstance(data, dict) and 'errors' in data:
+    print('エラー: トークンを確認してください')
+    sys.exit(1)
+
+items = []
+for item in data:
+    p = item.get('plannable', {})
+    due = p.get('due_at', '')
+    title = p.get('title', p.get('name', '(タイトル不明)'))
+    override = item.get('planner_override') or {}
+    if not override.get('marked_complete', False):
+        items.append({'title': title, 'due': due})
+
+items.sort(key=lambda x: x.get('due') or '')
+
+lines = ['*KLMSレポート* ' + datetime.now().strftime('%m/%d %H:%M')]
+lines.append(f'未完了アイテム: {len(items)}件')
+lines.append('')
+for i, item in enumerate(items[:10], 1):
+    due_str = item['due']
+    if due_str:
+        try:
+            dt = datetime.fromisoformat(due_str.replace('Z', '+00:00'))
+            now = datetime.now(timezone.utc)
+            days = (dt - now).days
+            if days < 0:
+                label = f'期限切れ({abs(days)}日前)'
+            elif days == 0:
+                label = '今日締切'
+            elif days == 1:
+                label = '明日締切'
+            else:
+                label = f'{days}日後({dt.strftime(\"%m/%d\")})'
+        except:
+            label = due_str
+    else:
+        label = '締切なし'
+    lines.append(f'{i}. {item[\"title\"]} - {label}')
+
+import json as j
+print(j.dumps({'text': chr(10).join(lines)}))
+")
+
+echo "$REPORT" | curl -s -X POST "$WEBHOOK" \
+  -H 'Content-type: application/json' \
+  --data @- \
+  | python3 -c "import sys; r=sys.stdin.read().strip(); print('Slack送信成功' if r=='ok' else f'送信結果: {r}')"
+```
+
+## 実行手順
+
+1. 上記のうち `$ARGUMENTS` に合ったBashコマンドを実行する
+2. 出力結果を日本語で整形して表示する
+3. エラーが出た場合はトークンの有効期限切れや権限の問題を確認するよう案内する
+4. 追加で詳細を見たい課題・講義があれば、course_idを使って詳細取得を提案する

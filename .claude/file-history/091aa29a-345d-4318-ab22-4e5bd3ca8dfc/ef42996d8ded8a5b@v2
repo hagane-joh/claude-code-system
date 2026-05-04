@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""KLMS file sync: downloads new files from all course modules into ~/KLMS/"""
+
+import os, json, hashlib, re, sys
+import urllib.request
+import urllib.error
+from pathlib import Path
+
+TOKEN = open(os.path.expanduser("~/.env")).readline().strip()
+BASE = "https://lms.keio.jp/api/v1"
+KLMS_DIR = Path.home() / "KLMS"
+LOG_FILE = Path.home() / ".klms_sync.log"
+
+HEADERS = {"Authorization": f"Bearer {TOKEN}"}
+
+def api_get(path, params=None):
+    qs = "&".join(params or []) + "&per_page=100"
+    url = f"{BASE}{path}?{qs}"
+    req = urllib.request.Request(url, headers=HEADERS)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        print(f"  HTTP {e.code}: {path}", file=sys.stderr)
+        return None
+    except Exception as e:
+        print(f"  Error {path}: {e}", file=sys.stderr)
+        return None
+
+def download_file(file_id):
+    meta = api_get(f"/files/{file_id}")
+    if not meta or "url" not in meta:
+        return None
+    return meta.get("filename", f"file_{file_id}"), meta["url"]
+
+def safe_dirname(name):
+    return re.sub(r'[/:]', '_', name).strip()
+
+def md5_bytes(data):
+    return hashlib.md5(data).hexdigest()
+
+def md5_file(path):
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+def build_existing_md5s(folder):
+    result = set()
+    if not folder.exists():
+        return result
+    for p in folder.rglob("*"):
+        if p.is_file() and not p.name.startswith("."):
+            try:
+                result.add(md5_file(p))
+            except Exception:
+                pass
+    return result
+
+def normalize_course_name(full_name):
+    # '3-21 春[火1]伊藤 亜聖　経済体制論ａ [三田 531]' -> '経済体制論ａ [三田 531]'
+    m = re.search(r'[\u3000](.+)$', full_name)
+    if m:
+        return m.group(1).strip()
+    parts = full_name.rsplit(' ', 1)
+    return parts[-1] if len(parts) > 1 else full_name
+
+def find_klms_folder(normalized):
+    def norm(s):
+        return s.replace('ａ','a').replace('ｂ','b').replace('Ⅱ','II').replace('Ⅰ','I')
+
+    existing = [d for d in KLMS_DIR.iterdir() if d.is_dir()]
+    n_norm = norm(normalized)
+
+    for d in existing:
+        if norm(d.name) == n_norm:
+            return d
+
+    subject = n_norm.split('[')[0].strip()
+    for d in existing:
+        if norm(d.name).startswith(subject) or subject in norm(d.name):
+            return d
+
+    new_dir = KLMS_DIR / safe_dirname(normalized)
+    new_dir.mkdir(parents=True, exist_ok=True)
+    return new_dir
+
+def main():
+    courses = api_get("/courses", ["enrollment_state=active"])
+    if not courses or isinstance(courses, dict):
+        print("コース取得失敗")
+        sys.exit(1)
+
+    total_new = 0
+    total_skipped = 0
+    log_lines = []
+
+    for course in courses:
+        course_id = course["id"]
+        course_full = course["name"]
+        course_norm = normalize_course_name(course_full)
+        course_dir = find_klms_folder(course_norm)
+
+        print(f"\n{course_norm}")
+
+        modules = api_get(f"/courses/{course_id}/modules", ["include[]=items"])
+        if not modules or isinstance(modules, dict):
+            continue
+
+        existing_md5s = build_existing_md5s(course_dir)
+
+        for module in modules:
+            module_name = safe_dirname(module["name"])
+            module_dir = course_dir / module_name
+
+            items = module.get("items", [])
+            file_items = [i for i in items if i.get("type") == "File"]
+            if not file_items:
+                continue
+
+            module_dir.mkdir(parents=True, exist_ok=True)
+
+            for item in file_items:
+                file_id = item.get("content_id")
+                if not file_id:
+                    continue
+
+                result = download_file(file_id)
+                if not result:
+                    continue
+                filename, dl_url = result
+
+                dest = module_dir / filename
+                if dest.exists():
+                    total_skipped += 1
+                    continue
+
+                try:
+                    req = urllib.request.Request(dl_url)
+                    with urllib.request.urlopen(req, timeout=60) as r:
+                        data = r.read()
+                except Exception as e:
+                    print(f"  DL失敗: {filename}: {e}", file=sys.stderr)
+                    continue
+
+                h = md5_bytes(data)
+                if h in existing_md5s:
+                    total_skipped += 1
+                    continue
+
+                dest.write_bytes(data)
+                existing_md5s.add(h)
+                total_new += 1
+                msg = f"  新規: {course_norm}/{module_name}/{filename}"
+                print(msg)
+                log_lines.append(msg)
+
+    import datetime
+    ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    summary = f"[{ts}] 新規{total_new}件, スキップ{total_skipped}件"
+    print(f"\n{summary}")
+
+    with open(LOG_FILE, "a") as f:
+        f.write(summary + "\n")
+        for l in log_lines:
+            f.write(l + "\n")
+
+    if total_new > 0:
+        try:
+            webhook = None
+            for line in open(os.path.expanduser("~/.env")):
+                if line.startswith("SLACK_WEBHOOK_URL="):
+                    webhook = line.strip().split("=", 1)[1]
+            if webhook:
+                blocks = [
+                    {"type": "header", "text": {"type": "plain_text", "text": ":books: KLMS 新着ファイル", "emoji": True}},
+                    {"type": "section", "text": {"type": "mrkdwn", "text": f"*{total_new}件* の新しいファイルをダウンロードしました\n" + "\n".join(log_lines[:10])}},
+                ]
+                payload = json.dumps({"blocks": blocks}).encode()
+                req = urllib.request.Request(webhook, data=payload, headers={"Content-Type": "application/json"})
+                urllib.request.urlopen(req, timeout=10)
+                print("Slack通知送信")
+        except Exception as e:
+            print(f"Slack通知失敗: {e}", file=sys.stderr)
+
+if __name__ == "__main__":
+    main()

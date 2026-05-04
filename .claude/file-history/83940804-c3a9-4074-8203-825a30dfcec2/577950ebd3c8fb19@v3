@@ -1,0 +1,468 @@
+// ============================================================
+// 個人支出管理スクリプト - Google Apps Script v2
+// シート構成: 設定 / クレカ / その他支出 / 入金予定 / 銀行残高 / ダッシュボード
+// ============================================================
+
+const SETTINGS_SHEET  = '設定';
+const CARD_SHEET      = 'クレカ';
+const OTHER_SHEET     = 'その他支出';
+const INCOME_SHEET    = '入金予定';
+const BALANCE_SHEET   = '銀行残高';
+const DASHBOARD_SHEET = 'ダッシュボード';
+
+const CARD_NAMES      = ['楽天カード', '三菱UFJカード', '三井住友VISAカード'];
+const CARD_CONFIRMED  = ['未確定', '確定'];
+const CARD_STATUS     = ['未', '済'];
+const OTHER_CATEGORY  = ['家賃', '光熱費', '通信費', '食費', '交通費', '医療費', '娯楽', 'その他'];
+const OTHER_STATUS    = ['未払い', '支払済'];
+const INCOME_STATUS   = ['予定', '入金済'];
+
+// ---- メニュー -----------------------------------------------
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('💰 支出管理')
+    .addItem('① シートを初期化',           'setupSheets')
+    .addItem('② トリガーを設定（毎朝8時）', 'setupTrigger')
+    .addSeparator()
+    .addItem('今すぐチェック & Slack通知',  'checkPaymentsAndRemind')
+    .addItem('ダッシュボードを更新',        'updateDashboard')
+    .addToUi();
+}
+
+// ---- ドロップダウン設定ヘルパー -----------------------------
+function setDropdown(sheet, row, col, numRows, values) {
+  const rule = SpreadsheetApp.newDataValidation()
+    .requireValueInList(values, true)
+    .setAllowInvalid(false)
+    .build();
+  sheet.getRange(row, col, numRows, 1).setDataValidation(rule);
+}
+
+// ---- 設定読み込み -------------------------------------------
+function getSettings() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SETTINGS_SHEET);
+  return {
+    webhookUrl:   sheet.getRange('B2').getValue(),
+    reminderDays: [
+      Number(sheet.getRange('B4').getValue()),
+      Number(sheet.getRange('B5').getValue()),
+      Number(sheet.getRange('B6').getValue()),
+    ]
+  };
+}
+
+// ---- Slack送信 ----------------------------------------------
+function sendSlack(webhookUrl, text) {
+  UrlFetchApp.fetch(webhookUrl, {
+    method:      'post',
+    contentType: 'application/json',
+    payload:     JSON.stringify({ text })
+  });
+}
+
+// ---- メインチェック -----------------------------------------
+function checkPaymentsAndRemind() {
+  const ss       = SpreadsheetApp.getActiveSpreadsheet();
+  const settings = getSettings();
+
+  if (!settings.webhookUrl) {
+    SpreadsheetApp.getUi().alert('設定シートにSlack Webhook URLを入力してください。');
+    return;
+  }
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  // 銀行残高（最新行）
+  const balRows = ss.getSheetByName(BALANCE_SHEET).getDataRange().getValues();
+  let latestBalance = 0;
+  for (let i = balRows.length - 1; i >= 1; i--) {
+    if (balRows[i][1] !== '') { latestBalance = balRows[i][1]; break; }
+  }
+
+  // クレカ引き落としリマインド
+  // 列: 年月(0) カード名(1) 請求額(2) 確定状況(3) 引き落とし日(4) ステータス(5) メモ(6)
+  const cardRows      = ss.getSheetByName(CARD_SHEET).getDataRange().getValues();
+  let totalUpcoming30 = 0;
+
+  for (let i = 1; i < cardRows.length; i++) {
+    const [yearMonth, cardName, amount, confirmed, payDateRaw, status] = cardRows[i];
+    if (!yearMonth || !amount || !payDateRaw) continue;
+    if (status === '済') continue;
+
+    const payDate = new Date(payDateRaw);
+    payDate.setHours(0, 0, 0, 0);
+    const diffDays = Math.round((payDate - today) / 86400000);
+
+    if (settings.reminderDays.includes(diffDays)) {
+      const dateStr    = Utilities.formatDate(payDate, 'Asia/Tokyo', 'yyyy/MM/dd');
+      const dayLabel   = diffDays === 0 ? '*本日*' : `*${diffDays}日後*`;
+      const confLabel  = confirmed === '確定' ? '✅ 確定' : '⚠️ 未確定';
+      sendSlack(settings.webhookUrl,
+        `💳 *クレカ引き落としリマインド*\n` +
+        `カード：${cardName}\n` +
+        `金額：¥${amount.toLocaleString()}（${confLabel}）\n` +
+        `引き落とし日：${dateStr}（${dayLabel}）`
+      );
+    }
+
+    if (diffDays >= 0 && diffDays <= 30) totalUpcoming30 += amount;
+  }
+
+  // その他支出リマインド
+  // 列: 日付(0) カテゴリ(1) 金額(2) メモ(3) ステータス(4)
+  const otherRows = ss.getSheetByName(OTHER_SHEET).getDataRange().getValues();
+  for (let i = 1; i < otherRows.length; i++) {
+    const [dateRaw, category, amount, memo, status] = otherRows[i];
+    if (!dateRaw || !amount) continue;
+    if (status === '支払済') continue;
+
+    const payDate = new Date(dateRaw);
+    payDate.setHours(0, 0, 0, 0);
+    const diffDays = Math.round((payDate - today) / 86400000);
+
+    if (settings.reminderDays.includes(diffDays)) {
+      const dateStr  = Utilities.formatDate(payDate, 'Asia/Tokyo', 'yyyy/MM/dd');
+      const dayLabel = diffDays === 0 ? '*本日*' : `*${diffDays}日後*`;
+      sendSlack(settings.webhookUrl,
+        `🧾 *支出リマインド*\n` +
+        `項目：${category}${memo ? '（' + memo + '）' : ''}\n` +
+        `金額：¥${amount.toLocaleString()}\n` +
+        `支払日：${dateStr}（${dayLabel}）`
+      );
+    }
+
+    if (diffDays >= 0 && diffDays <= 30) totalUpcoming30 += amount;
+  }
+
+  // 入金予定通知
+  // 列: 日付(0) 内容(1) 金額(2) ステータス(3) メモ(4)
+  const incomeRows    = ss.getSheetByName(INCOME_SHEET).getDataRange().getValues();
+  let totalIncome30   = 0;
+  for (let i = 1; i < incomeRows.length; i++) {
+    const [dateRaw, content, amount, status] = incomeRows[i];
+    if (!dateRaw || !amount) continue;
+    if (status === '入金済') continue;
+
+    const incDate = new Date(dateRaw);
+    incDate.setHours(0, 0, 0, 0);
+    const diffDays = Math.round((incDate - today) / 86400000);
+
+    if (diffDays === 0) {
+      sendSlack(settings.webhookUrl,
+        `💰 *入金予定（本日）*\n` +
+        `内容：${content}\n` +
+        `金額：¥${amount.toLocaleString()}`
+      );
+    }
+
+    if (diffDays >= 0 && diffDays <= 30) totalIncome30 += amount;
+  }
+
+  // 残高不足アラート（確定支出ベース）
+  const projected = latestBalance + totalIncome30 - totalUpcoming30;
+  if (projected < 0) {
+    sendSlack(settings.webhookUrl,
+      `⚠️ *残高不足アラート*\n` +
+      `三菱UFJ残高：¥${latestBalance.toLocaleString()}\n` +
+      `30日以内の入金予定：¥${totalIncome30.toLocaleString()}\n` +
+      `30日以内の支出合計：¥${totalUpcoming30.toLocaleString()}\n` +
+      `予想収支：¥${projected.toLocaleString()}`
+    );
+  }
+
+  updateDashboard();
+}
+
+// ---- ダッシュボード更新 -------------------------------------
+function updateDashboard() {
+  const ss    = SpreadsheetApp.getActiveSpreadsheet();
+  const dash  = ss.getSheetByName(DASHBOARD_SHEET);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  // 最新残高
+  const balRows = ss.getSheetByName(BALANCE_SHEET).getDataRange().getValues();
+  let latestBalance = 0, latestBalDate = '';
+  for (let i = balRows.length - 1; i >= 1; i--) {
+    if (balRows[i][1] !== '') {
+      latestBalance = balRows[i][1];
+      latestBalDate = balRows[i][0];
+      break;
+    }
+  }
+
+  // クレカ集計（確定 / 未確定 を分けて集計）
+  // 列: 年月(0) カード名(1) 請求額(2) 確定状況(3) 引き落とし日(4) ステータス(5)
+  const cardRows = ss.getSheetByName(CARD_SHEET).getDataRange().getValues();
+  let cardConfirmed30   = 0;
+  let cardUnconfirmed30 = 0;
+  let cardList          = [];
+
+  for (let i = 1; i < cardRows.length; i++) {
+    const [yearMonth, cardName, amount, confirmed, payDateRaw, status] = cardRows[i];
+    if (!yearMonth || !amount || !payDateRaw) continue;
+    if (status === '済') continue;
+
+    const payDate = new Date(payDateRaw);
+    payDate.setHours(0, 0, 0, 0);
+    const diffDays = Math.round((payDate - today) / 86400000);
+
+    if (diffDays >= 0 && diffDays <= 30) {
+      if (confirmed === '確定') cardConfirmed30 += amount;
+      else                      cardUnconfirmed30 += amount;
+      cardList.push([
+        cardName,
+        confirmed || '未確定',
+        amount,
+        Utilities.formatDate(payDate, 'Asia/Tokyo', 'yyyy/MM/dd'),
+        diffDays === 0 ? '本日' : `${diffDays}日後`
+      ]);
+    }
+  }
+
+  // その他支出集計
+  // 列: 日付(0) カテゴリ(1) 金額(2) メモ(3) ステータス(4)
+  const otherRows = ss.getSheetByName(OTHER_SHEET).getDataRange().getValues();
+  let otherTotal30 = 0;
+  let otherList    = [];
+
+  for (let i = 1; i < otherRows.length; i++) {
+    const [dateRaw, category, amount, memo, status] = otherRows[i];
+    if (!dateRaw || !amount) continue;
+    if (status === '支払済') continue;
+
+    const payDate = new Date(dateRaw);
+    payDate.setHours(0, 0, 0, 0);
+    const diffDays = Math.round((payDate - today) / 86400000);
+
+    if (diffDays >= 0 && diffDays <= 30) {
+      otherTotal30 += amount;
+      otherList.push([
+        category,
+        memo || '',
+        amount,
+        Utilities.formatDate(payDate, 'Asia/Tokyo', 'yyyy/MM/dd'),
+        diffDays === 0 ? '本日' : `${diffDays}日後`
+      ]);
+    }
+  }
+
+  // 入金予定集計
+  // 列: 日付(0) 内容(1) 金額(2) ステータス(3) メモ(4)
+  const incomeRows = ss.getSheetByName(INCOME_SHEET).getDataRange().getValues();
+  let incomeTotal30 = 0;
+  let incomeList    = [];
+
+  for (let i = 1; i < incomeRows.length; i++) {
+    const [dateRaw, content, amount, status, memo] = incomeRows[i];
+    if (!dateRaw || !amount) continue;
+    if (status === '入金済') continue;
+
+    const incDate = new Date(dateRaw);
+    incDate.setHours(0, 0, 0, 0);
+    const diffDays = Math.round((incDate - today) / 86400000);
+
+    if (diffDays >= 0 && diffDays <= 30) {
+      incomeTotal30 += amount;
+      incomeList.push([
+        content,
+        memo || '',
+        amount,
+        Utilities.formatDate(incDate, 'Asia/Tokyo', 'yyyy/MM/dd'),
+        diffDays === 0 ? '本日' : `${diffDays}日後`
+      ]);
+    }
+  }
+
+  // 集計値
+  const totalExpense30   = cardConfirmed30 + cardUnconfirmed30 + otherTotal30;
+  const confirmedExpense = cardConfirmed30 + otherTotal30;
+  const projectedMin     = latestBalance + incomeTotal30 - totalExpense30;
+  const projectedConfirm = latestBalance + incomeTotal30 - confirmedExpense;
+
+  // ダッシュボード書き込み
+  dash.clearContents();
+  dash.clearFormats();
+
+  const nowStr = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy/MM/dd HH:mm');
+  const balDateLabel = latestBalDate
+    ? `（${Utilities.formatDate(new Date(latestBalDate), 'Asia/Tokyo', 'MM/dd')}時点）`
+    : '';
+
+  let row = 1;
+
+  // ヘッダー
+  dash.getRange(row, 1, 1, 2).setValues([['最終更新', nowStr]]);
+  row += 2;
+
+  // 残高サマリー
+  dash.getRange(row, 1).setValue('▼ 残高サマリー（30日以内）');
+  dash.getRange(row, 1).setFontWeight('bold');
+  row++;
+
+  const summaryData = [
+    ['三菱UFJ現在残高' + balDateLabel,  latestBalance],
+    ['入金予定合計',                    incomeTotal30],
+    ['クレカ引き落とし（確定）',        cardConfirmed30],
+    ['クレカ引き落とし（未確定）',      cardUnconfirmed30],
+    ['その他支出',                      otherTotal30],
+    ['予想残高（確定分のみ）',          projectedConfirm],
+    ['予想残高（未確定含む）',          projectedMin],
+  ];
+  dash.getRange(row, 1, summaryData.length, 2).setValues(summaryData);
+  dash.getRange(row, 2, summaryData.length, 1).setNumberFormat('¥#,##0');
+
+  // 予想残高セルに色付け
+  const cellConfirm = dash.getRange(row + 5, 2);
+  const cellAll     = dash.getRange(row + 6, 2);
+  [cellConfirm, cellAll].forEach((cell, idx) => {
+    const val = idx === 0 ? projectedConfirm : projectedMin;
+    if      (val <      0) cell.setBackground('#FF6B6B');
+    else if (val < 50000)  cell.setBackground('#FFD93D');
+    else                   cell.setBackground('#6BCB77');
+  });
+  row += summaryData.length + 2;
+
+  // クレカ一覧
+  dash.getRange(row, 1).setValue('▼ クレカ引き落とし予定（30日以内）');
+  dash.getRange(row, 1).setFontWeight('bold');
+  row++;
+  dash.getRange(row, 1, 1, 5).setValues([['カード名', '確定状況', '金額', '引き落とし日', '残り']]);
+  dash.getRange(row, 1, 1, 5).setFontWeight('bold');
+  row++;
+  if (cardList.length > 0) {
+    dash.getRange(row, 1, cardList.length, 5).setValues(cardList);
+    dash.getRange(row, 3, cardList.length, 1).setNumberFormat('¥#,##0');
+    row += cardList.length;
+  } else {
+    dash.getRange(row, 1).setValue('（なし）');
+    row++;
+  }
+  row++;
+
+  // その他支出一覧
+  dash.getRange(row, 1).setValue('▼ その他支出予定（30日以内）');
+  dash.getRange(row, 1).setFontWeight('bold');
+  row++;
+  dash.getRange(row, 1, 1, 5).setValues([['カテゴリ', 'メモ', '金額', '支払日', '残り']]);
+  dash.getRange(row, 1, 1, 5).setFontWeight('bold');
+  row++;
+  if (otherList.length > 0) {
+    dash.getRange(row, 1, otherList.length, 5).setValues(otherList);
+    dash.getRange(row, 3, otherList.length, 1).setNumberFormat('¥#,##0');
+    row += otherList.length;
+  } else {
+    dash.getRange(row, 1).setValue('（なし）');
+    row++;
+  }
+  row++;
+
+  // 入金予定一覧
+  dash.getRange(row, 1).setValue('▼ 入金予定（30日以内）');
+  dash.getRange(row, 1).setFontWeight('bold');
+  row++;
+  dash.getRange(row, 1, 1, 5).setValues([['内容', 'メモ', '金額', '入金日', '残り']]);
+  dash.getRange(row, 1, 1, 5).setFontWeight('bold');
+  row++;
+  if (incomeList.length > 0) {
+    dash.getRange(row, 1, incomeList.length, 5).setValues(incomeList);
+    dash.getRange(row, 3, incomeList.length, 1).setNumberFormat('¥#,##0');
+  } else {
+    dash.getRange(row, 1).setValue('（なし）');
+  }
+}
+
+// ---- シート初期化 -------------------------------------------
+function setupSheets() {
+  const ss  = SpreadsheetApp.getActiveSpreadsheet();
+  const now = new Date();
+  const ym  = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const ROW_COUNT = 200;
+
+  // === 設定シート ===
+  let s = ss.getSheetByName(SETTINGS_SHEET) || ss.insertSheet(SETTINGS_SHEET);
+  s.clearContents();
+  s.getRange('A1:B6').setValues([
+    ['項目',                      '値'],
+    ['Slack Webhook URL',          ''],
+    ['',                           ''],
+    ['リマインド日数①（日前）',   7],
+    ['リマインド日数②（日前）',   3],
+    ['リマインド日数③（日前）',   1],
+  ]);
+  s.getRange('A1:B1').setFontWeight('bold');
+  s.getRange('A2').setBackground('#FFF9C4');
+
+  // === クレカシート ===
+  // 列: 年月 | カード名 | 請求額 | 確定状況 | 引き落とし日 | ステータス | メモ
+  let c = ss.getSheetByName(CARD_SHEET) || ss.insertSheet(CARD_SHEET);
+  c.clearContents();
+  c.clearDataValidations();
+  c.getRange('A1:G1').setValues([['年月', 'カード名', '請求額（円）', '確定状況', '引き落とし日', 'ステータス', 'メモ']]);
+  c.getRange('A1:G1').setFontWeight('bold');
+  c.getRange('A2:G4').setValues([
+    [ym, '楽天カード',         '', '未確定', '', '未', ''],
+    [ym, '三菱UFJカード',      '', '未確定', '', '未', ''],
+    [ym, '三井住友VISAカード', '', '未確定', '', '未', ''],
+  ]);
+  c.getRange('C2:C' + ROW_COUNT).setNumberFormat('¥#,##0');
+  setDropdown(c, 2, 2, ROW_COUNT - 1, CARD_NAMES);       // カード名
+  setDropdown(c, 2, 4, ROW_COUNT - 1, CARD_CONFIRMED);   // 確定状況
+  setDropdown(c, 2, 6, ROW_COUNT - 1, CARD_STATUS);      // ステータス
+
+  // === その他支出シート ===
+  // 列: 日付 | カテゴリ | 金額 | メモ | ステータス
+  let o = ss.getSheetByName(OTHER_SHEET) || ss.insertSheet(OTHER_SHEET);
+  o.clearContents();
+  o.clearDataValidations();
+  o.getRange('A1:E1').setValues([['日付', 'カテゴリ', '金額（円）', 'メモ', 'ステータス']]);
+  o.getRange('A1:E1').setFontWeight('bold');
+  o.getRange('C2:C' + ROW_COUNT).setNumberFormat('¥#,##0');
+  setDropdown(o, 2, 2, ROW_COUNT - 1, OTHER_CATEGORY);   // カテゴリ
+  setDropdown(o, 2, 5, ROW_COUNT - 1, OTHER_STATUS);     // ステータス
+
+  // === 入金予定シート ===
+  // 列: 日付 | 内容 | 金額 | ステータス | メモ
+  let inc = ss.getSheetByName(INCOME_SHEET) || ss.insertSheet(INCOME_SHEET);
+  inc.clearContents();
+  inc.clearDataValidations();
+  inc.getRange('A1:E1').setValues([['日付', '内容', '金額（円）', 'ステータス', 'メモ']]);
+  inc.getRange('A1:E1').setFontWeight('bold');
+  inc.getRange('C2:C' + ROW_COUNT).setNumberFormat('¥#,##0');
+  setDropdown(inc, 2, 4, ROW_COUNT - 1, INCOME_STATUS);  // ステータス
+
+  // === 銀行残高シート ===
+  let b = ss.getSheetByName(BALANCE_SHEET) || ss.insertSheet(BALANCE_SHEET);
+  b.clearContents();
+  b.getRange('A1:C1').setValues([['日付', '残高（円）', 'メモ']]);
+  b.getRange('A1:C1').setFontWeight('bold');
+  b.getRange('B2:B' + ROW_COUNT).setNumberFormat('¥#,##0');
+
+  // === ダッシュボードシート ===
+  if (!ss.getSheetByName(DASHBOARD_SHEET)) ss.insertSheet(DASHBOARD_SHEET);
+
+  SpreadsheetApp.getUi().alert(
+    'セットアップ完了！\n\n' +
+    '【クレカシート】カード名・確定状況・ステータスはドロップダウンで選択できます\n' +
+    '【その他支出】カテゴリ・ステータスはドロップダウンで選択できます\n' +
+    '【入金予定】ステータスはドロップダウンで選択できます\n\n' +
+    '※既存データを引き継ぐ場合は「シートを初期化」を実行しないでください'
+  );
+}
+
+// ---- トリガー設定 -------------------------------------------
+function setupTrigger() {
+  ScriptApp.getProjectTriggers()
+    .filter(t => t.getHandlerFunction() === 'checkPaymentsAndRemind')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+
+  ScriptApp.newTrigger('checkPaymentsAndRemind')
+    .timeBased()
+    .atHour(8)
+    .everyDays(1)
+    .inTimezone('Asia/Tokyo')
+    .create();
+
+  SpreadsheetApp.getUi().alert('毎朝8時（JST）に自動チェックするトリガーを設定しました！');
+}

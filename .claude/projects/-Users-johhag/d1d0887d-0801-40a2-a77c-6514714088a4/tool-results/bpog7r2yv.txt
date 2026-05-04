@@ -1,0 +1,1035 @@
+=== daily-evening ===
+---
+name: daily-evening
+description: >
+  夜のライフログ収集・整理・フィードバックスキル。
+  「夜のログ」「daily evening」「今日の振り返り」「夜のまとめ」などを言ったときに使用する。
+  今日1日の全ソースを収集し、structured/ の日次ファイルを完成させて報告する。
+  夜18時のCronからも自動起動される。
+---
+
+## 概要
+
+今日の全データを収集・統合し、1日の構造化ログを完成させる。パブリック化候補をフィードバックする。
+
+---
+
+## 設定値（環境に合わせて変更）
+
+- **公開Slackチャンネル**: `#space-hagane`（パブリック投稿先）
+- **プライベートDM**: `Joh Hagane` への Slack DM
+- **ユーザー名（Slack）**: `Joh ( Joh Hagane )`
+- **life-logディレクトリ**: `~/life-log/`
+
+---
+
+## ステップ 1：今日の日付と構造化ファイルを確認
+
+今日の日付を取得し、`~/life-log/structured/YYYY/MM/YYYY-MM-DD.md` の存在を確認する。
+存在しない場合（朝のスキルが未実行）は、daily-morning スキルと同様にファイルを初期化してから続行する。
+
+---
+
+## ステップ 2：今日1日の Slack 投稿を収集
+
+`#daily-log` から `Joh ( Joh Hagane )` の今日の全投稿を取得する（朝・昼・夜すべて）。
+自分宛てDMからも今日の投稿を取得する。
+
+---
+
+## ステップ 3：今日の Google Calendar イベントを取得
+
+Google Calendar MCP が利用可能な場合、今日の全イベント（実績）を取得する。
+実際に参加したミーティングと予定を把握する。
+
+---
+
+## ステップ 4：今日の Notion 更新を取得
+
+Notion MCP が利用可能な場合、今日更新されたページを取得する。
+
+---
+
+## ステップ 5：今日の会議メモを取得
+
+`~/life-log/sources/meetings/` 内の今日のファイルをすべて読み込む。
+Notta からエクスポートされた会議要約を統合する。
+
+---
+
+## ステップ 6：structured ファイルを完成させる
+
+`~/life-log/structured/YYYY/MM/YYYY-MM-DD.md` の夜のセクションを記入する：
+
+```markdown
+## 夜の記録
+
+### 公開チェックアウト（Slack Space）
+[取得した公開夜の投稿 / 未投稿なら「未投稿」]
+
+### プライベートチェックアウト（DM）
+[取得したDM夜の投稿 / 未投稿なら「未投稿」]
+
+## 今日の活動（実績）
+### ミーティング
+[Notta会議メモ一覧]
+
+### Slack での主な発言・議論
+[要点をまとめて記録]
+
+### Notion での作業
+[更新ページ一覧と概要]
+
+## 日次サマリー
+### 完了タスク
+[朝のテンプレートのタスクとの突合]
+
+### 未完了タスク（明日へ）
+[未完了のもの]
+
+### 今日の気づき・学び
+[夜テンプレートと会話から抽出]
+
+### パブリック化候補（Claudeの提案）
+[プライベートに書いていたが、オープンにした方が良さそうな内容]
+```
+
+また `phase: complete` に更新する。
+
+---
+
+## ステップ 7：インデックスを更新
+
+今日のログから以下を更新する：
+
+- `~/life-log/index/people.md` ── 登場した人物
+- `~/life-log/index/projects.md` ── 言及されたプロジェクト
+- `~/life-log/index/tags.md` ── 頻出キーワード
+
+---
+
+## ステップ 8：プライベートDMプロンプトを送信
+
+夜の投稿がまだの場合、Slack 自分宛てDMに送信する：
+
+```
+🌙 お疲れさまでした。今日のプライベート振り返りです。
+
+【Private Evening Check-in】
+- 今日本当に起きたこと（書けなかったこと）：
+- 感情・ストレス・嬉しかったこと：
+- 誰かへの本音（言えなかったこと）：
+- 明日に持ち越したいこと：
+```
+
+---
+
+## ステップ 9：夜のレポートをユーザーに出力
+
+```
+【夜のライフログ - YYYY-MM-DD】
+
+✅ 収集済みソース: [一覧]
+⚠️  未取得ソース: [一覧]
+
+📋 今日の完了タスク:
+[一覧]
+
+📌 明日への持ち越し:
+[一覧]
+
+🤝 今日関わった人:
+[一覧]
+
+💡 パブリック化の提案:
+[プライベートに書いていたが、チームに共有すると価値がありそうな内容]
+
+→ 保存先: ~/life-log/structured/YYYY/MM/YYYY-MM-DD.md
+```
+
+=== daily-morning ===
+---
+name: daily-morning
+description: >
+  朝のライフログ収集・整理・報告スキル。
+  「朝のログ」「daily morning」「今日のデータ整理」「朝のまとめ」などを言ったときに使用する。
+  Slack・Google Calendar・Notion・Notta会議メモを収集し、~/life-log/structured/ に整理して報告する。
+  朝9時のCronからも自動起動される。
+---
+
+## 概要
+
+今日の朝データを全ソースから収集し、構造化ログとして保存。プライベートな補完プロンプトをDMで送る。
+
+---
+
+## 設定値（環境に合わせて変更）
+
+- **公開Slackチャンネル**: `#space-hagane`（パブリック投稿先）
+- **プライベートDM**: `Joh Hagane` への Slack DM
+- **ユーザー名（Slack）**: `Joh ( Joh Hagane )`
+- **life-logディレクトリ**: `~/life-log/`
+
+---
+
+## ステップ 1：今日の日付と出力先を決定
+
+今日の日付を `YYYY-MM-DD` 形式で取得する。
+出力先: `~/life-log/structured/YYYY/MM/YYYY-MM-DD.md`
+ディレクトリが存在しない場合は作成する。
+
+---
+
+## ステップ 2：Slack から朝のチェックインを取得
+
+`#daily-log` チャンネルから `Joh ( Joh Hagane )` の今日の投稿を検索する。
+また自分宛てDMから今日の朝の投稿も取得する。
+
+取得できた場合 → ステップ3へ
+取得できなかった場合 → 収集済みデータで下書きを作成してユーザーに報告（投稿を促す）
+
+---
+
+## ステップ 3：Google Calendar から今日のスケジュールを取得
+
+Google Calendar MCP が利用可能な場合、今日のイベント一覧を取得する。
+利用できない場合はスキップして「Calendar: 未取得」と記録する。
+
+---
+
+## ステップ 4：Notion から最新ページを取得
+
+Notion MCP が利用可能な場合、昨日以降に更新されたページを取得する。
+利用できない場合はスキップして「Notion: 未取得」と記録する。
+
+---
+
+## ステップ 5：会議メモを取得
+
+`~/life-log/sources/meetings/` 内の今日・昨日のファイルを確認する。
+Notta からエクスポートされたファイルがあれば内容を読み込む。
+
+---
+
+## ステップ 6：structured ファイルを生成・更新
+
+以下のフォーマットで `~/life-log/structured/YYYY/MM/YYYY-MM-DD.md` を生成する。
+ファイルが既に存在する場合は `morning` セクションのみ上書きする。
+
+```markdown
+---
+date: YYYY-MM-DD
+phase: morning
+---
+
+## 朝の記録
+
+### 公開チェックイン（Slack Space）
+[取得した公開投稿の内容 / 未投稿なら「未投稿」]
+
+### プライベートチェックイン（DM）
+[取得したDM投稿の内容 / 未投稿なら「未投稿」]
+
+## 今日のスケジュール
+[Google Calendarから取得 / 未取得なら「未取得」]
+
+## 会議メモ
+[Nottaから取得 / なければ「なし」]
+
+## Notion更新
+[昨日以降の更新ページ一覧 / 未取得なら「未取得」]
+
+## 夜の記録
+<!-- evening skill が記入 -->
+
+## 日次サマリー
+<!-- evening skill が記入 -->
+```
+
+---
+
+## ステップ 7：プライベートDMプロンプトを送信
+
+Slack の自分宛てDMに以下を送信する：
+
+```
+🌅 おはようございます。今日のプライベートチェックインです。
+
+【Private Morning Check-in】
+- 今日本当に感じていること・不安・期待：
+- 公開テンプレートに書けなかったこと：
+- 今日の自分のコンディション（正直に）：
+- 今日誰かに言えなかったことがあれば：
+```
+
+---
+
+## ステップ 8：朝のレポートをユーザーに出力
+
+以下の形式でターミナルに報告する：
+
+```
+【朝のライフログ - YYYY-MM-DD】
+
+✅ 収集済みソース: [一覧]
+⚠️  未取得ソース: [一覧]
+
+📅 今日のスケジュール概要:
+[主要なイベント3〜5件]
+
+📝 昨日の未完了タスク（引き継ぎ）:
+[あれば表示]
+
+💡 Claudeからのフィードバック:
+[公開テンプレートを読んで、オープンにした方が良さそうな内容があれば提案]
+
+→ 保存先: ~/life-log/structured/YYYY/MM/YYYY-MM-DD.md
+```
+
+=== life-log-remind ===
+---
+name: life-log-remind
+description: >
+  ライフログのリマインダースキル。Cronから自動起動される。
+  朝・夜の投稿が指定時刻までにない場合、Slack DMにリマインドを送る。
+  直接呼び出さないこと。daily-morning / daily-evening スキルを使うこと。
+---
+
+## 概要
+
+Cron から `type` 引数付きで呼ばれる。Slack の #daily-log と自分宛てDMを確認し、
+未投稿なら Slack DM にリマインドを送る。投稿済みなら何もしない（静かに終了）。
+
+---
+
+## 設定値
+
+- **公開チャンネル**: `#space-hagane`
+- **プライベートDM**: `Joh Hagane` への Slack DM
+- **ユーザー名（Slack）**: `Joh ( Joh Hagane )`
+- **朝の対象時間帯**: 06:00〜現在
+- **夜の対象時間帯**: 15:00〜現在
+
+---
+
+## type 別の動作
+
+### type: morning-1（9:00 Cron）
+
+1. #daily-log と自分DM から今日06:00以降の投稿を確認する
+2. **投稿あり** → 何もしない。daily-morning スキルを起動してデータ収集を開始する
+3. **投稿なし** → 自分宛てDMに送信：
+
+```
+🌅 おはようございます。
+朝のチェックインをお忘れではないですか？
+
+📋 公開テンプレートを #daily-log に投稿してください
+🔒 プライベート版はこのDMに投稿してください
+
+（1時間後にまだ未投稿であれば再度お知らせします）
+```
+
+---
+
+### type: morning-2（10:00 Cron）
+
+1. #daily-log と自分DM から今日06:00以降の投稿を確認する
+2. **投稿あり** → 何もしない
+3. **投稿なし** → 自分宛てDMに送信：
+
+```
+🌅 朝のチェックインのリマインドです（2回目）。
+
+まだ投稿がないようです。
+お手すきのタイミングで投稿をお願いします。
+
+（2時間後にまだ未投稿であれば最後のお知らせをします）
+```
+
+---
+
+### type: morning-3（12:00 Cron）
+
+1. #daily-log と自分DM から今日06:00以降の投稿を確認する
+2. **投稿あり** → 何もしない
+3. **投稿なし** → 自分宛てDMに送信して、本日の朝ログはスキップ：
+
+```
+🌅 今日はお忙しかったようですね。
+朝のチェックインはスキップして、夜にまとめて振り返りましょう。
+
+夜18時にまたお知らせします 🌙
+```
+
+---
+
+### type: evening-1（18:00 Cron）
+
+1. #daily-log と自分DM から今日15:00以降の投稿を確認する
+2. **投稿あり** → 何もしない。daily-evening スキルを起動してデータ収集を開始する
+3. **投稿なし** → 自分宛てDMに送信：
+
+```
+🌙 お疲れさまです。
+夜のチェックインの時間です。
+
+📋 公開テンプレートを #daily-log に投稿してください
+🔒 プライベート版はこのDMに投稿してください
+
+（1時間後にまだ未投稿であれば再度お知らせします）
+```
+
+---
+
+### type: evening-2（19:00 Cron）
+
+1. #daily-log と自分DM から今日15:00以降の投稿を確認する
+2. **投稿あり** → 何もしない
+3. **投稿なし** → 自分宛てDMに送信：
+
+```
+🌙 夜のチェックインのリマインドです（2回目）。
+
+今日1日お疲れさまでした。
+振り返りを5分だけ時間を取ってみませんか？
+
+（2時間後にまだ未投稿であれば最後のお知らせをします）
+```
+
+---
+
+### type: evening-3（21:00 Cron）
+
+1. #daily-log と自分DM から今日15:00以降の投稿を確認する
+2. **投稿あり** → 何もしない
+3. **投稿なし** → 自分宛てDMに送信して、daily-evening スキルをサイレント起動（投稿なしモード）：
+
+```
+🌙 今日はとてもお忙しかったようです。
+チェックインなしで、収集できるデータだけで今日のログを自動作成します。
+
+明日の朝、昨日分の振り返りをお知らせします。
+おやすみなさい 💤
+```
+
+その後 daily-evening スキルを「投稿なしモード」で起動し、Calendar・Slack・Notion・Notta から
+収集できるデータのみで structured ファイルを生成して保存する。
+
+=== notion-daily-triage ===
+---
+name: notion-daily-triage
+description: >
+  次回着手プロパティを起点に今日やるタスクを整理するスキル。
+  「今日何やるか整理したい」「今日のタスクを確認したい」「次回着手を整理して」「タスクトリアージ」「今日の仕事を決めたい」などを言ったときに使用する。
+  AssigneeがJoh Haganeで、StatusがDone/Fail以外のタスクを全件取得し、次回着手の状態ごとに仕分けて今日フォーカスするタスクを決める。
+---
+
+## 概要
+
+AssigneeがJoh Haganeのアクティブタスクを次回着手の状態で4種に仕分け、今日やることを決める。
+
+---
+
+## データベース情報
+
+- **Data Source URL**: `collection://d911d2dd-0e82-4513-a5a8-2a8a8fc81d92`
+- **自分のユーザーID**: `user://66abda93-3ad9-46bb-bfda-d827d9a44ab8`
+- **今日の日付**: システムの現在日付を使う
+
+---
+
+## ステップ 1：タスク取得
+
+`notion-search` でアクティブタスクを取得する。
+
+```
+notion-search:
+  query: "Joh Hagane"
+  query_type: internal
+  data_source_url: collection://d911d2dd-0e82-4513-a5a8-2a8a8fc81d92
+  page_size: 25
+```
+
+結果が25件に達した場合は追加でページングして全件取得する。取得後、各タスクの `次回着手` と `Status` プロパティを確認するために `notion-fetch` で詳細を取得する（必要に応じてバッチ処理）。
+
+**絞り込み条件**（fetch後にフィルタ）:
+- `Assignee` に自分のユーザーIDが含まれる
+- `Status` が `Done` / `Fail` 以外
+
+---
+
+## ステップ 2：次回着手で仕分け
+
+取得したタスクを以下の4グループに分類する：
+
+| グループ | 条件 | アクション |
+|---------|------|-----------|
+| **A. 空白** | `次回着手` が未設定 | まとめてリスト表示し、日付を提案 |
+| **B. 過去** | `次回着手` < 今日 | 今日の日付に更新し、正しい日付を提案 |
+| **C. 今日** | `次回着手` = 今日 | 今日のリストとして表示 |
+| **D. 未来** | `次回着手` > 今日 | 表示のみ（アクションなし） |
+
+---
+
+## ステップ 3：各グループへの対応
+
+### A. 次回着手が空白のタスク
+
+一覧を表示し、各タスクに対して提案の日付とともにまとめて確認を取る：
+
+```
+**次回着手が未設定のタスク（3件）**
+
+| # | タスク名 | 提案日 |
+|---|---------|--------|
+| 1 | ○○の調査 | 今日（2026-04-19） |
+| 2 | △△の資料作成 | 来週月曜（2026-04-26） |
+| 3 | □□の確認 | — |
+
+提案日を変更したい場合や、3のように提案できなかったものの日付を教えてください。
+```
+
+提案根拠：タスク名・内容・期限（Due）から推測する。Dueが近いものは今日〜近日を提案。
+
+確認後、`notion-update-page` で `date:次回着手:start` を一括更新する。
+
+### B. 次回着手が過去のタスク
+
+次回着手を今日に更新し、再スケジュールを提案する：
+
+```
+**次回着手が過去になっているタスク（2件）**
+→ 次回着手を今日（2026-04-19）に更新しました。
+
+| タスク名 | 旧: 次回着手 | 提案: 次回着手 |
+|---------|------------|--------------|
+| ○○の実装 | 2026-04-15 | 今日このまま継続 |
+| △△の確認 | 2026-04-10 | 2026-04-21（Due:4/25のため） |
+```
+
+まず今日に更新してからユーザーに提案内容を確認し、変更があれば再更新する。
+
+### C. 今日のタスク
+
+今日着手予定のタスクを一覧表示し、フォーカスするものを選んでもらう：
+
+```
+**今日のタスク（5件）**
+
+| # | タスク名 | Status | Due | 要件定義 |
+|---|---------|--------|-----|---------|
+| 1 | ○○の実装 | In progress | 4/26 | ✓ |
+| 2 | △△の資料作成 | planned | 4/22 | ✓ |
+| 3 | □□の確認 | planned | 4/30 | ⚠️ 未定義 |
+| 4 | ◇◇のレビュー | planned | — | ✓ |
+| 5 | ☆☆の調査 | planned | 5/10 | ✓ |
+
+今日やるものを番号で教えてください（例：1, 2, 4）。
+⚠️ 3は要件定義が未設定です。着手前に `/notion-task-define` で定義することを推奨します。
+```
+
+**要件定義の判定**：`notion-fetch` でページ本文を取得し、`## GOAL` セクションが存在するかで判断する。
+
+### D. 未来のタスク
+
+表示のみ。アクション不要。必要があれば参考情報として折りたたんで提示する。
+
+---
+
+## ステップ 4：今日のフォーカス確定
+
+ユーザーが選んだタスクを「今日のフォーカスリスト」として表示する：
+
+```
+**今日のフォーカス**
+1. ○○の実装
+2. △△の資料作成
+3. ◇◇のレビュー
+```
+
+Status が `planned` のタスクがあれば `In progress` への変更を提案する（強制しない）：
+
+```
+以下のタスクをIn progressに変更しますか？
+- △△の資料作成（現在: planned）
+- ◇◇のレビュー（現在: planned）
+```
+
+---
+
+## 出力フォーマットの原則
+
+- 情報は表形式でまとめて提示し、往復を最小化する
+- 提案は根拠とセットで示す
+- ユーザーへの確認は一度にまとめて行う
+- 要件定義が未設定のタスクには `⚠️` を付けて `notion-task-define` スキルの使用を促す
+
+=== notion-slack-notify ===
+---
+name: notion-slack-notify
+description: >
+  毎朝のNotionタスクトリアージスキル。次回着手が今日以前のタスクをSlackに通知し、
+  今日やることを選び、リスケ・新規タスク追加・要件定義・進捗記録まで一気に行う。
+  「Slackに通知して」「タスク通知」「朝のトリアージ」「今日のタスクを整理」などを言ったときに使用する。
+---
+
+## 概要
+
+以下の5ステップを順番にインタラクティブに進める。ユーザーが「スキップ」と言ったら次へ。
+
+| ステップ | 内容 |
+|---------|------|
+| 0 | Slackに通知（自動） |
+| 1 | 今日やるタスクを選択 → 残りをリスケ |
+| 2 | 新規タスク追加 |
+| 3 | 今日のタスクの要件定義チェック |
+| 4 | In progress継続タスクの進捗確認 |
+
+---
+
+## 共通設定
+
+```
+NOTION_TOKEN: /Users/johhag/.claude/skills/notion-slack-notify/.env の NOTION_TOKEN
+DATABASE_ID: 41e6c1f0-0a8b-405a-95d7-e94939fcccc9
+ASSIGNEE_ID: 66abda93-3ad9-46bb-bfda-d827d9a44ab8
+TODAY: システムの現在日付（date +%Y-%m-%d）
+```
+
+すべてのNotion REST API呼び出しに以下を付ける：
+```
+Authorization: Bearer {NOTION_TOKEN}
+Notion-Version: 2022-06-28
+Content-Type: application/json
+```
+
+---
+
+## ステップ 0：Slack通知（自動）
+
+```bash
+set -a
+source /Users/johhag/.claude/skills/notion-slack-notify/.env
+set +a
+python3 /Users/johhag/scripts/notion_slack_notify.py
+```
+
+完了したら「📨 Slack通知送信完了（N件）」と表示してステップ1へ。
+
+---
+
+## ステップ 1：今日のタスク選択とリスケ
+
+### 1-1. タスク取得
+
+以下のPythonスクリプトで対象タスクを全件取得する：
+
+```bash
+set -a; source /Users/johhag/.claude/skills/notion-slack-notify/.env; set +a
+python3 /Users/johhag/.claude/skills/notion-slack-notify/fetch_tasks.py
+```
+
+### 1-2. 表形式で表示してユーザーに選択させる
+
+```
+**ステップ 1/5：今日やるタスクを選んでください**
+
+| # | タスク名 | Status | 次回着手 | Due |
+|---|---------|--------|---------|-----|
+| 1 | ○○の実装 | In progress | 2026-04-15 | 4/26 |
+| 2 | △△の資料 | planned | 2026-04-18 | — |
+...
+
+今日やるものを番号で教えてください（例：1, 3）
+```
+
+### 1-3. 選ばれなかったタスクをリスケ
+
+選ばれなかったタスクに対して、タスク名・Due から適切な次回着手日を提案する。
+**必ず番号を付け、提案する次回着手日の昇順に並べて表示すること**（ユーザーが「3番を4/25に」のように指定できるようにする）：
+
+```
+以下のタスクを後日に変更します。修正があれば番号で教えてください：
+
+| # | タスク名 | 提案: 次回着手 | 根拠 |
+|---|---------|-------------|------|
+| 1 | △△の資料 | 2026-04-21 | Due: 4/25 のため近日 |
+| 2 | □□の確認 | 2026-04-28 | 急ぎではないため |
+
+変更があれば「3番を4/25に」のように教えてください。なければそのまま一括更新します。
+```
+
+確認後、REST APIで更新（1件あたり）：
+
+```bash
+curl -s -X PATCH "https://api.notion.com/v1/pages/{PAGE_ID}" \
+  -H "Authorization: Bearer $NOTION_TOKEN" \
+  -H "Notion-Version: 2022-06-28" \
+  -H "Content-Type: application/json" \
+  -d '{"properties": {"次回着手": {"date": {"start": "YYYY-MM-DD"}}}}'
+```
+
+---
+
+## ステップ 2：新規タスク追加
+
+```
+**ステップ 2/5：新しいタスクを追加しますか？**
+追加したいタスクがあればタスク名と概要を教えてください。なければ「なし」でスキップ。
+```
+
+タスクが挙がった場合は `notion-task-define` スキルの手順に従い、
+プロパティをヒアリング → 以下のAPIで作成する：
+
+```bash
+curl -s -X POST "https://api.notion.com/v1/pages" \
+  -H "Authorization: Bearer $NOTION_TOKEN" \
+  -H "Notion-Version: 2022-06-28" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "parent": {"database_id": "41e6c1f0-0a8b-405a-95d7-e94939fcccc9"},
+    "properties": {
+      "名称": {"title": [{"text": {"content": "タスク名"}}]},
+      "Status": {"status": {"name": "planned"}},
+      "Assignee": {"people": [{"id": "66abda93-3ad9-46bb-bfda-d827d9a44ab8"}]},
+      "次回着手": {"date": {"start": "YYYY-MM-DD"}},
+      "Routine": {"select": {"name": "Spot"}},
+      "タスク種別": {"select": {"name": "Task"}}
+    }
+  }'
+```
+
+---
+
+## ステップ 3：要件定義チェック
+
+今日やると選んだタスクについて、ページ本文に `## GOAL` が存在するかチェック：
+
+```bash
+curl -s "https://api.notion.com/v1/blocks/{PAGE_ID}/children?page_size=50" \
+  -H "Authorization: Bearer $NOTION_TOKEN" \
+  -H "Notion-Version: 2022-06-28"
+```
+
+レスポンスのブロック一覧を確認し、`heading_2` タイプで `GOAL` というテキストを含むブロックが存在しない場合、要件定義なしと判断する。
+
+**要件定義なしのタスクがある場合：**
+
+```
+**ステップ 3/5：以下のタスクは要件定義がありません**
+⚠️ タスク名A
+⚠️ タスク名B
+
+要件を定義しますか？（する / スキップ）
+```
+
+「する」と言われたらタスクを1件ずつ対話的にヒアリングし、以下のテンプレートをページに追記：
+
+```bash
+curl -s -X PATCH "https://api.notion.com/v1/blocks/{PAGE_ID}/children" \
+  -H "Authorization: Bearer $NOTION_TOKEN" \
+  -H "Notion-Version: 2022-06-28" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "children": [
+      {"type": "heading_2", "heading_2": {"rich_text": [{"text": {"content": "GOAL"}}]}},
+      {"type": "bulleted_list_item", "bulleted_list_item": {"rich_text": [{"text": {"content": "{達成基準}"}}]}},
+      {"type": "heading_2", "heading_2": {"rich_text": [{"text": {"content": "ToDo"}}]}},
+      {"type": "to_do", "to_do": {"rich_text": [{"text": {"content": "{ステップ}"}}], "checked": false}},
+      {"type": "to_do", "to_do": {"rich_text": [{"text": {"content": "Owner Check"}}], "checked": false}},
+      {"type": "to_do", "to_do": {"rich_text": [{"text": {"content": "Done"}}], "checked": false}},
+      {"type": "heading_2", "heading_2": {"rich_text": [{"text": {"content": "Work Log"}}]}},
+      {"type": "heading_2", "heading_2": {"rich_text": [{"text": {"content": "関連ドキュメント"}}]}},
+      {"type": "bulleted_list_item", "bulleted_list_item": {"rich_text": [{"text": {"content": "（関連URLがあれば）"}}]}}
+    ]
+  }'
+```
+
+---
+
+## ステップ 4：In progress継続タスクの進捗確認
+
+ステップ1で取得したタスクのうち、Status = `In progress` かつ `last_edited_time` が3日以上前のものを対象にする。
+
+```
+**ステップ 4/5：しばらく In progress のタスクです。進捗を教えてください**
+
+| タスク名 | 最終更新 | Due |
+|---------|---------|-----|
+| ○○の実装 | 2026-04-10（9日前） | 4/26 |
+
+各タスクについて「一言」で進捗を教えてください。なければ「なし」。
+```
+
+進捗が述べられたタスクについて：
+
+1. ページ本文のブロック一覧を取得し、`Work Log` という heading_2 ブロックのIDを特定
+2. そのブロックの直後に bulleted_list_item を追加：
+
+```bash
+# Work Logブロックの次に追記（after パラメータで位置指定）
+curl -s -X PATCH "https://api.notion.com/v1/blocks/{PAGE_ID}/children" \
+  -H "Authorization: Bearer $NOTION_TOKEN" \
+  -H "Notion-Version: 2022-06-28" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "after": "{WORK_LOG_BLOCK_ID}",
+    "children": [{
+      "type": "bulleted_list_item",
+      "bulleted_list_item": {
+        "rich_text": [{"type": "text", "text": {"content": "2026-04-19：進捗の一言"}}]
+      }
+    }]
+  }'
+```
+
+Work Logブロックが見つからない場合はページ末尾に追記する。
+
+---
+
+## 完了
+
+全ステップ終了後：
+
+```
+✅ 朝のトリアージ完了！
+
+今日のフォーカス：
+1. ○○の実装
+2. △△の資料作成
+```
+
+今日のフォーカスタスクの Status が `planned` の場合、`In progress` への変更を提案する（強制しない）。
+
+=== notion-task-define ===
+---
+name: notion-task-define
+description: >
+  Notionのタスクに要件定義・プロパティを設定するスキル。既存タスクの検索・更新と新規タスク作成の両方に対応する。
+  ユーザーが「タスクの要件を定義したい」「タスクを作成したい」「Notionタスクに書き込みたい」「タスクの○○を設定したい」「タスク管理」などを言及した場合、または特定のタスク名を挙げながら進捗・期限・担当などについて話したときに必ず使用する。
+  自然言語でタスクを特定し、推測できるプロパティを先に提案したうえで最小限のヒアリングを行い、プロパティ更新とページ内容の構造化書き込みを実施する。
+---
+
+## 概要
+
+Notionの TRANS ALL DATABASE（Tasks DB）に対して以下を行う：
+
+1. **タスク特定** — 自然言語で検索、または新規作成かを確認
+2. **自動推測** — 既存の内容・文脈からプロパティを先読みして提案
+3. **最小ヒアリング** — 不明な項目だけ質問
+4. **書き込み** — プロパティ更新＋ページ本文が空ならテンプレートを挿入
+
+---
+
+## データベース情報
+
+- **Data Source ID**: `d911d2dd-0e82-4513-a5a8-2a8a8fc81d92`
+- **DB URL**: `https://www.notion.so/41e6c1f00a8b405a95d7e94939fcccc9`
+- **デフォルトAssignee**: Joh Hagane（`user://66abda93-3ad9-46bb-bfda-d827d9a44ab8`）
+
+---
+
+## プロパティ一覧と設定ルール
+
+| プロパティ名 | 型 | 選択肢・形式 | 判断ルール |
+|-------------|-----|-------------|-----------|
+| `名称` | text (title) | 自由記述 | 必須 |
+| `Note` | text | 自由記述 | タスクの目的・概要を1〜3文でまとめる |
+| `Status` | status | `planned` / `In progress` / `Check` / `Pend` / `Done` / `Running` / `Fail` | 作業着手済みなら `In progress`、未着手なら `planned` |
+| `Routine` | select | `Yearly` / `Quarterly` / `Monthly` / `Weekly` / `Bi-weekly` / `Daily` / `Spot` | 繰り返しでなければ `Spot` |
+| `タスク種別` | select | `Task` / `MTG` / `GOAL` / `PKG` / `Issue` / `Idea` / `Inbox` / `Request` / `System` / `EN_PBI` | 通常は `Task`、複数サブタスクを束ねる場合は `PKG` |
+| `date:次回着手:start` | date | `YYYY-MM-DD` | 明示がなければ「今日」を提案 |
+| `date:Due:start` | date | `YYYY-MM-DD` | 期限を必ず確認 |
+| `Domain` | relation | ドメイン名で検索してURLを設定 | プロジェクト紐付けが必要なら設定 |
+| `Owner` | person | ユーザーID | 完了承認が必要な場合のみ設定 |
+| `Assignee` | person | ユーザーID（JSON配列） | 基本はデフォルトAssignee（自分） |
+
+---
+
+## ステップ 1：タスク特定
+
+### 既存タスクの場合
+`notion-search` でキーワード検索し、候補を提示してユーザーに選ばせる。複数ヒットした場合はタイトル一覧を表示して確認を取る。
+
+```
+notion-search: query = ユーザーの発言から抽出したキーワード, query_type = "internal"
+```
+
+特定できたら `notion-fetch` でページ全体（プロパティ＋本文）を取得する。
+
+### 新規タスクの場合
+タスク名だけ先に確認し、あとのプロパティはヒアリングで埋める。
+
+---
+
+## ステップ 2：自動推測とヒアリング
+
+取得した情報（ページ本文・プロパティ・ユーザーの発言）から以下を推測し、**確認テーブル**として提示する：
+
+```
+**確認済み・提案する項目**
+
+| プロパティ | 値 | 根拠 |
+|-----------|-----|------|
+| Status    | In progress | WBSにIn progressの行あり |
+| Routine   | Spot        | 移行作業のため単発と判断 |
+| 次回着手   | 2026-04-19  | 既設定値 |
+...
+
+**確認させてください**
+Q1. タスク種別：Task / PKG / MTG / ... どれですか？
+Q2. Due（完了期限）：いつですか？
+Q3. Domainへの紐付けは必要ですか？
+Q4. Owner（承認者）は必要ですか？
+```
+
+推測できるものはまとめて提示し、不明な項目のみ質問する。質問はまとめて一度に出す（往復を最小化する）。
+
+---
+
+## ステップ 3：書き込み
+
+### プロパティ更新（既存タスク）
+
+```
+notion-update-page:
+  page_id: <タスクのID>
+  command: update_properties
+  properties:
+    Status: "In progress"
+    Routine: "Spot"
+    タスク種別: "Task"
+    Note: "..."
+    date:次回着手:start: "2026-04-19"
+    date:次回着手:is_datetime: 0
+    date:Due:start: "2026-04-26"
+    date:Due:is_datetime: 0
+    Assignee: '["user://66abda93-3ad9-46bb-bfda-d827d9a44ab8"]'
+```
+
+Domainがある場合は先に `notion-search` でドメインページを検索し、URLを取得してからrelationに設定する。
+
+### コンテンツ書き込み（本文が空の場合のみ）
+
+ページ本文が空、または `<empty-block/>` のみの場合、以下のテンプレートを書き込む：
+
+```markdown
+## GOAL
+- {達成基準を明確に書く}
+
+## ToDo
+- [ ] {達成基準へと到達するためのステップを、なるべく具体的に書く}
+- [ ] Owner Check
+- [ ] Done
+
+## Work Log
+
+## 関連ドキュメント
+- {タスクに関連のあるページURL や Slack 投稿があれば貼る}
+```
+
+ヒアリングで得た情報があれば `{...}` 部分を実際の内容に置き換えて書き込む。
+
+既にページ本文に内容がある場合は上書きしない。
+
+### 新規タスク作成
+
+```
+notion-create-pages:
+  parent:
+    type: data_source_id
+    data_source_id: d911d2dd-0e82-4513-a5a8-2a8a8fc81d92
+  pages:
+    - properties:
+        名称: "タスク名"
+        Note: "..."
+        Status: "planned"
+        Routine: "Spot"
+        タスク種別: "Task"
+        date:次回着手:start: "YYYY-MM-DD"
+        date:次回着手:is_datetime: 0
+        date:Due:start: "YYYY-MM-DD"
+        date:Due:is_datetime: 0
+        Assignee: '["user://66abda93-3ad9-46bb-bfda-d827d9a44ab8"]'
+      content: |
+        ## GOAL
+        - {達成基準}
+
+        ## ToDo
+        - [ ] {ステップ}
+        - [ ] Owner Check
+        - [ ] Done
+
+        ## Work Log
+
+        ## 関連ドキュメント
+        - {関連URL}
+```
+
+---
+
+## ステップ 4：書き込み内容の確認
+
+書き込み後に必ず `notion-fetch` でページを再取得し、プロパティと本文が意図通りに書き込まれているかを確認する。
+
+確認ポイント：
+- 設定したプロパティが全件反映されているか
+- ページ本文のGOAL・ToDoがタスク内容に合った文言になっているか
+- `{...}` のようなプレースホルダーが残っていないか
+
+問題があれば `notion-update-page` で修正する。
+
+---
+
+## 完了後の報告
+
+更新・作成後は以下の形式で結果を報告する：
+
+```
+✅ 「タスク名」を作成／更新しました
+🔗 https://www.notion.so/...
+
+| プロパティ | 設定値 |
+|-----------|--------|
+| Status    | planned |
+| Due       | 2026-04-26 |
+...
+
+**ページ本文（確認済み）**
+## GOAL
+- ...
+## ToDo
+- [ ] ...
+```
+
+=== progress-check ===
+---
+name: progress-check
+description: 自分が特定期間に行ったことをSlackから読み取り、進捗共有のレポートとしてまとめる
+---
+
+When explaining code, always include:
+
+1. Slackの「yappy-talk」から「Joh ( Joh Hagane )」の発言内容を集める
+2. その発言内容をもとに、進捗共有のレポートを作成する
+3. レポートは、Markdown形式で作成する
+4. レポートは、「Joh ( Joh Hagane )」の発言内容をもとに、進捗共有のレポートを作成する
+5. 作成したレポートの内容を「yappy-talk」に投稿する
+
+
+=== explain-code ===
+---
+name: explain-code
+description: Explains code with visual diagrams and analogies. Use when explaining how code works, teaching about a codebase, or when the user asks "how does this work?"
+---
+
+When explaining code, always include:
+
+1. **Start with an analogy**: Compare the code to something from everyday life
+2. **Draw a diagram**: Use ASCII art to show the flow, structure, or relationships
+3. **Walk through the code**: Explain step-by-step what happens
+4. **Highlight a gotcha**: What's a common mistake or misconception?
+
+Keep explanations conversational. For complex concepts, use multiple analogies.
+
